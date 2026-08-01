@@ -9,7 +9,7 @@
    ============================================================ */
 
 // Si la pestanya Ajustes del full té la clau SCRIPT_URL, s'actualitzarà automàticament.
-let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzvVadriaE0MZfsTJf6dfG0jEnwbHneUwmDnOI_hW5ItfAcZqYwoCwjeZgxucRK4qMAdw/exec";
+let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzhbXl-KTAslBLSHY1l5b5G7CDJYlwXSSrplMgltjRp7JjJ6zGHPRyQGsmIddJVnP6p9w/exec";
 
 const TOKEN_KEY = "casal_admin_token";  // token de sessió UUID (no el PIN)
 const VIEW_KEY  = "casal_admin_view2";  // formulari + filtres + ordre desats (v2: ordre per nom per defecte)
@@ -1019,15 +1019,16 @@ function recomputePayments() {
   let pagat = 0, parcial = 0, pendent = 0, cobrats = 0, total = 0, ambPreu = 0;
   const families = {}, enviaments = {};
   state.list.forEach((r) => {
-    const reg = (r.weekIds || []).length;
-    const paid = (r.paidWeeks || []).filter((w) => (r.weekIds || []).includes(w)).length;
     if (r.estat === "Pagat") pagat++;
     else if (r.estat === "Parcial") parcial++;
     else pendent++;
     const preu = Number(r.preu) || 0;
     total += preu;
     if (preu > 0) ambPreu++;
-    if (reg) cobrats += preu * (paid / reg);
+    // Sumem directament "Import pagat" (la xifra real desada a l'Excel, editable des del
+    // panell), no una estimació proporcional per setmanes: així els KPIs mai es desquadren
+    // respecte del que hi ha realment a la fulla de càlcul.
+    cobrats += Number(r.importPagat) || 0;
     if (r.tutor) families[norm(r.tutor)] = true;
     if (r.baseId) enviaments[r.baseId] = true;
   });
@@ -1319,11 +1320,15 @@ function openDrawer(r) {
   if (r.preu) {
     html += `<div class="drawer__price"><span>Preu${r.descompte && r.descompte !== "-" ? ` · <span style="color:var(--ink-soft);font-size:.85rem">${esc(r.descompte)}</span>` : ""}</span><b>${eur(r.preu)}</b></div>`;
   }
+  const restant = r.preuRestant != null ? r.preuRestant : r.preu || 0;
+  const pagatFet = Math.max(0, (Number(r.preu) || 0) - restant);
   html += `<div class="dgroup"><div class="dgroup__title">Inscripció</div>
     <div class="dfield"><span class="dfield__k">Referència</span><span class="dfield__v">${esc(r.id)}</span></div>
     <div class="dfield"><span class="dfield__k">Data</span><span class="dfield__v">${esc(fmtDate(r.ts))}</span></div>
     <div class="dfield"><span class="dfield__k">Formulari</span><span class="dfield__v">${esc(r.formulario || "—")}</span></div>
     <div class="dfield"><span class="dfield__k">Estat</span><span class="dfield__v">${estatBadge(r, false)}</span></div>
+    ${r.preu ? `<div class="dfield"><span class="dfield__k">Pagat / Restant</span><span class="dfield__v">${eur(pagatFet)} · ${restant > 0 ? `<b style="color:#B45309">${eur(restant)} pendents</b>` : "cobrat íntegrament"}</span></div>` : ""}
+    ${r.observacions ? `<div class="dfield"><span class="dfield__k">Observacions</span><span class="dfield__v">${esc(r.observacions)}</span></div>` : ""}
   </div>`;
 
   // ── Pagaments per setmana ──
@@ -1435,9 +1440,15 @@ function openEditChild(r) {
 
   let html = `<p class="edit-banner">Mode edició — no es desa res fins que cliquis «Desa els canvis».</p>`;
 
+  const importOrig = r.importPagat != null ? String(r.importPagat) : "0";
+  const obsOrig = r.observacions || "";
   html += `<div class="dgroup"><div class="dgroup__title">Preu</div>
     <div class="dfield"><span class="dfield__k">Preu total (€)</span><span class="dfield__v"><input type="number" class="dedit" id="ec-preu" min="0" step="1" value="${r.preu != null ? esc(String(r.preu)) : ""}" data-orig="${r.preu != null ? esc(String(r.preu)) : ""}"></span></div>
     <div class="dfield"><span class="dfield__k">Descompte</span><span class="dfield__v"><input type="text" class="dedit" id="ec-descompte" value="${esc(r.descompte && r.descompte !== "-" ? r.descompte : "")}" data-orig="${esc(r.descompte && r.descompte !== "-" ? r.descompte : "")}" placeholder="—"></span></div>
+    <div class="dfield"><span class="dfield__k">Import pagat (€)</span><span class="dfield__v"><input type="number" class="dedit" id="ec-importpagat" min="0" step="1" value="${esc(importOrig)}" data-orig="${esc(importOrig)}"></span></div>
+    <div class="dfield"><span class="dfield__k">Preu restant</span><span class="dfield__v" id="ec-restant"><b>${eur(Math.max(0, (Number(r.preu) || 0) - (Number(importOrig) || 0)))}</b></span></div>
+    <p class="wk-edit-hint">L'import pagat es proposa automàticament en marcar/desmarcar setmanes com a pagades. Edita'l aquí per a casos especials: bestretes, pagaments parcials no lligats a setmanes senceres, descomptes negociats després…</p>
+    <div class="dfield"><span class="dfield__k">Observacions</span><span class="dfield__v"><textarea class="dedit" id="ec-observacions" rows="2" placeholder="Notes per a aquest jugador/a…" data-orig="${esc(obsOrig)}">${esc(obsOrig)}</textarea></span></div>
   </div>`;
 
   if (weeksCfg.length) {
@@ -1472,6 +1483,13 @@ function openEditChild(r) {
   $("drawer-body").innerHTML = html;
   $("ec-cancel").addEventListener("click", () => openDrawer(r));
   $("ec-save").addEventListener("click", () => saveChildEdit(r.row));
+  const updateRestant = () => {
+    const preuV = Number($("ec-preu").value) || 0;
+    const impV = Number($("ec-importpagat").value) || 0;
+    $("ec-restant").innerHTML = `<b>${eur(Math.max(0, Math.round(preuV - impV)))}</b>`;
+  };
+  $("ec-preu").addEventListener("input", updateRestant);
+  $("ec-importpagat").addEventListener("input", updateRestant);
 }
 
 async function saveChildEdit(rowNum) {
@@ -1484,11 +1502,15 @@ async function saveChildEdit(rowNum) {
   body.querySelectorAll(".dedit[data-fid]").forEach((el) => {
     if (el.value !== el.dataset.orig) patch[el.dataset.fid] = el.value.trim();
   });
-  const preuEl = $("ec-preu"), descEl = $("ec-descompte");
+  const preuEl = $("ec-preu"), descEl = $("ec-descompte"), impEl = $("ec-importpagat"), obsEl = $("ec-observacions");
   const preuChanged = preuEl && preuEl.value !== preuEl.dataset.orig;
   const descChanged = descEl && descEl.value !== descEl.dataset.orig;
+  const impChanged = impEl && impEl.value !== impEl.dataset.orig;
+  const obsChanged = obsEl && obsEl.value !== obsEl.dataset.orig;
   const preu = preuChanged ? Math.max(0, Number(preuEl.value) || 0) : null;
   const descompte = descChanged ? (descEl.value.trim() || "-") : null;
+  const importPagat = impChanged ? Math.max(0, Number(impEl.value) || 0) : null;
+  const observacions = obsChanged ? obsEl.value : null;
 
   // Setmanes: comparem la selecció amb la inscripció actual.
   const wkBoxes = [...body.querySelectorAll("[data-wk]")];
@@ -1500,7 +1522,7 @@ async function saveChildEdit(rowNum) {
     if (same) selected = null;   // sense canvis de setmanes
   }
 
-  if (!Object.keys(patch).length && !preuChanged && !descChanged && !selected) return toast("No hi ha canvis.");
+  if (!Object.keys(patch).length && !preuChanged && !descChanged && !impChanged && !obsChanged && !selected) return toast("No hi ha canvis.");
 
   // Avisa si s'afegeix una setmana plena (l'admin pot forçar-ho igualment).
   if (selected) {
@@ -1525,8 +1547,20 @@ async function saveChildEdit(rowNum) {
   const saveBtn = $("ec-save");
   if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Desant…"; }
   try {
-    if (Object.keys(patch).length || preuChanged || descChanged) {
-      const out = await api("admin_update_fields", { id: row.id, row: row.row, patch, preu, descompte });
+    // Les setmanes es desen primer: canviar-les recalcula automàticament l'import pagat
+    // proporcional al servidor. Els camps (incloent-hi un import pagat editat a mà) es desen
+    // després, així una correcció manual no queda trepitjada per aquest recàlcul.
+    if (selected) {
+      const out2 = await api("admin_set_weeks", { id: row.id, row: row.row, weeks: selected });
+      row.weekIds = out2.weekIds || selected;
+      if (out2.setmanes) row.setmanes = out2.setmanes;
+      row.paidWeeks = out2.paidWeeks || (row.paidWeeks || []).filter((w) => selected.includes(w));
+      if (out2.estat) row.estat = out2.estat;
+      if (out2.importPagat != null) row.importPagat = out2.importPagat;
+      if (out2.preuRestant != null) row.preuRestant = out2.preuRestant;
+    }
+    if (Object.keys(patch).length || preuChanged || descChanged || impChanged || obsChanged) {
+      const out = await api("admin_update_fields", { id: row.id, row: row.row, patch, preu, descompte, importPagat, observacions });
       // Valors editats → al detall local; derivats (nom, edat…) → del servidor.
       (row.detall || []).forEach((d) => { if (d.id && patch[d.id] != null) d.value = patch[d.id]; });
       if (out.nom) row.nom = out.nom;
@@ -1536,13 +1570,9 @@ async function saveChildEdit(rowNum) {
       if (out.edat !== "" && out.edat != null) row.edat = out.edat;
       if (out.preu != null) row.preu = out.preu;
       if (out.descompte != null) row.descompte = out.descompte;
-    }
-    if (selected) {
-      const out2 = await api("admin_set_weeks", { id: row.id, row: row.row, weeks: selected });
-      row.weekIds = out2.weekIds || selected;
-      if (out2.setmanes) row.setmanes = out2.setmanes;
-      row.paidWeeks = out2.paidWeeks || (row.paidWeeks || []).filter((w) => selected.includes(w));
-      if (out2.estat) row.estat = out2.estat;
+      if (out.importPagat != null) row.importPagat = out.importPagat;
+      if (out.preuRestant != null) row.preuRestant = out.preuRestant;
+      if (out.observacions != null) row.observacions = out.observacions;
     }
     recomputePayments();
     renderOccupancy();
@@ -3164,6 +3194,8 @@ function demoData(form) {
       : roll < 0.75 ? wids.filter(() => Math.random() > 0.5)
       : [];
     const estat = paidWeeks.length === 0 ? "Pendent" : paidWeeks.length >= wids.length ? "Pagat" : "Parcial";
+    const importPagat = wids.length ? Math.round(preu * (paidWeeks.length / wids.length)) : 0;
+    const preuRestant = Math.max(0, preu - importPagat);
     const swim = Math.random() > 0.25 ? "Sí" : "No";
     rows.push({
       id: "INS-" + (1700000000000 + i * 99000) + (Math.random() > 0.8 ? "-1" : ""),
@@ -3173,6 +3205,7 @@ function demoData(form) {
       telefon: "6" + (10000000 + Math.floor(Math.random() * 8999999)),
       edat: 4 + (i % 11), setmanes: wids.join(", "),
       weekIds: wids, paidWeeks, preu, descompte: desc, estat,
+      importPagat, preuRestant, observacions: "",
       grups: {}, sapNedar: swim,
       fitxers: card ? [card] : [],
       detall: [
@@ -3234,14 +3267,13 @@ function demoConfig() {
 
 let _demoGroups = DEFAULT_GROUPS.slice();
 function demoOverview(d) {
-  let total = 0, cobrats = 0, pagat = 0, parcial = 0, pendent = 0;
+  let total = 0, cobrats = 0, pendents = 0, pagat = 0, parcial = 0, pendent = 0;
   const disc = { rdb: 0, fn: 0, germa: 0, cap: 0 };
   d.rows.forEach((r) => {
     total += r.preu;
-    const reg = (r.weekIds || []).length;
-    const paid = (r.paidWeeks || []).length;
     if (r.estat === "Pagat") pagat++; else if (r.estat === "Parcial") parcial++; else pendent++;
-    if (reg) cobrats += r.preu * (paid / reg);
+    cobrats += Number(r.importPagat) || 0;
+    pendents += r.preuRestant != null ? Number(r.preuRestant) : r.preu;
     let any = false;
     if (/riudebitlles/i.test(r.descompte)) { disc.rdb++; any = true; }
     if (/nombrosa/i.test(r.descompte)) { disc.fn++; any = true; }
@@ -3252,7 +3284,7 @@ function demoOverview(d) {
   const families = new Set(d.rows.map((r) => r.tutor)).size;
   return {
     ok: true, form: state.form, generatedAt: new Date().toISOString(),
-    kpis: { jugadors: d.rows.length, enviaments: d.rows.length - 3, families, ingressos_total: total, ingressos_cobrats: cobrats, ingressos_pendents: total - cobrats, preu_mitja: Math.round(total / d.rows.length) },
+    kpis: { jugadors: d.rows.length, enviaments: d.rows.length - 3, families, ingressos_total: total, ingressos_cobrats: cobrats, ingressos_pendents: Math.round(pendents), preu_mitja: Math.round(total / d.rows.length) },
     weeks: d.weeks.map((w) => ({ id: w.id, etiqueta: w.etiqueta, fechas: w.fechas, plazas: w.plazas, inscrits: d.occ[w.id] })),
     perDay: Object.keys(d.perDay).sort().map((k) => ({ date: k, count: d.perDay[k] })),
     ages: Object.keys(d.ages).map(Number).sort((a, b) => a - b).map((a) => ({ age: a, count: d.ages[a] })),
@@ -3297,7 +3329,10 @@ async function demoApi(action, extra) {
       const paid = (extra.weeks || []).filter((w) => (r.weekIds || []).includes(w));
       r.paidWeeks = paid;
       r.estat = paid.length === 0 ? "Pendent" : paid.length >= (r.weekIds || []).length ? "Pagat" : "Parcial";
-      return { ok: true, id: extra.id, estat: r.estat, paidWeeks: paid };
+      const reg = (r.weekIds || []).length;
+      r.importPagat = reg ? Math.round(r.preu * (paid.length / reg)) : 0;
+      r.preuRestant = Math.max(0, r.preu - r.importPagat);
+      return { ok: true, id: extra.id, estat: r.estat, paidWeeks: paid, importPagat: r.importPagat, preuRestant: r.preuRestant };
     }
     return { ok: false, error: "row not found" };
   }
@@ -3313,7 +3348,9 @@ async function demoApi(action, extra) {
     r.paidWeeks = (r.paidWeeks || []).filter((w) => selected.includes(w));
     r.estat = r.paidWeeks.length === 0 ? "Pendent" : r.paidWeeks.length >= selected.length ? "Pagat" : "Parcial";
     if (extra.preu != null && String(extra.preu) !== "") r.preu = Number(extra.preu) || 0;
-    return { ok: true, id: extra.id, weekIds: selected, setmanes: r.setmanes, paidWeeks: r.paidWeeks, estat: r.estat, preu: r.preu };
+    r.importPagat = selected.length ? Math.round(r.preu * (r.paidWeeks.length / selected.length)) : 0;
+    r.preuRestant = Math.max(0, r.preu - r.importPagat);
+    return { ok: true, id: extra.id, weekIds: selected, setmanes: r.setmanes, paidWeeks: r.paidWeeks, estat: r.estat, preu: r.preu, importPagat: r.importPagat, preuRestant: r.preuRestant };
   }
   if (action === "admin_config_get") {
     return { ok: true, sheets: JSON.parse(JSON.stringify(demoConfig())) };
@@ -3336,7 +3373,10 @@ async function demoApi(action, extra) {
     if (patch.data_naixement) { const y = Number(String(patch.data_naixement).slice(0, 4)); if (y) r.edat = Math.max(0, new Date().getFullYear() - y); }
     if (extra.preu != null && String(extra.preu) !== "") r.preu = Number(extra.preu) || 0;
     if (extra.descompte != null) r.descompte = String(extra.descompte) || "-";
-    return { ok: true, id: r.id, updated: patch, nom: r.nom, tutor: r.tutor, email: r.email, telefon: r.telefon, edat: r.edat, preu: r.preu, descompte: r.descompte };
+    if (extra.importPagat != null && String(extra.importPagat) !== "") r.importPagat = Math.max(0, Number(extra.importPagat) || 0);
+    if (extra.observacions != null) r.observacions = String(extra.observacions);
+    r.preuRestant = Math.max(0, (Number(r.preu) || 0) - (Number(r.importPagat) || 0));
+    return { ok: true, id: r.id, updated: patch, nom: r.nom, tutor: r.tutor, email: r.email, telefon: r.telefon, edat: r.edat, preu: r.preu, descompte: r.descompte, importPagat: r.importPagat, preuRestant: r.preuRestant, observacions: r.observacions };
   }
   if (action === "admin_set_status") {
     const r = d.rows.find((x) => x.id === extra.id);

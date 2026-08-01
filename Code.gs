@@ -662,6 +662,9 @@ function saveRow(id, payload, data) {
   plan.push("Descompte");
   plan.push("Estat");
   plan.push("Setmanes pagades");
+  plan.push("Import pagat");
+  plan.push("Preu restant");
+  plan.push("Observacions");
   plan.push("Grups");
   plan.push("Signatura");
 
@@ -692,6 +695,9 @@ function saveRow(id, payload, data) {
     if (col === "Descompte") return payload.descompte || "";
     if (col === "Estat") return payload.estat || "Pendent";
     if (col === "Setmanes pagades") return payload.pagat_setmanes || "";
+    if (col === "Import pagat") return 0;
+    if (col === "Preu restant") return payload.preu != null ? payload.preu : "";
+    if (col === "Observacions") return "";
     if (col === "Signatura") return payload.signatura || "";
     if (col === "Grups") {
       if (payload.grups) return payload.grups;
@@ -709,6 +715,38 @@ function saveRow(id, payload, data) {
     return data[col] != null ? data[col] : "";
   });
   sheet.appendRow(row);
+  // El telèfon comença sovint per "+" (prefix de país): si es desa com a número, Sheets
+  // l'interpreta com una fórmula/suma i es perd o dona error. Forcem format de text a la
+  // cel·la acabada d'afegir perquè es guardi exactament tal com arriba del formulari.
+  var newRowIndex = sheet.getLastRow();
+  header.forEach(function (col, i) {
+    if (isPhoneColumn(col)) {
+      sheet.getRange(newRowIndex, i + 1, 1, 1).setNumberFormat("@").setValue(row[i] == null ? "" : String(row[i]));
+    }
+  });
+}
+// Detecta la columna de telèfon amb qualsevol dels noms/ids que fem servir al formulari.
+function isPhoneColumn(name) { return /telefon|telefono|mobil|movil|phone/i.test(String(name || "")); }
+
+// Utilitat d'un sol ús: força format de text a tota la columna de telèfon d'un formulari, per
+// si ja hi ha files antigues amb el valor guardat com a número (el "+" convertit en suma).
+// No pot recuperar un "+34" que ja s'hagi perdut, però evita que torni a passar i permet
+// retocar els números a mà sense que Sheets els torni a reinterpretar. Executa-la manualment
+// des de l'editor d'Apps Script (Executa ▶) un cop per a cada formulari, per exemple:
+//   fixPhoneColumnFormatting("estiu")
+function fixPhoneColumnFormatting(form) {
+  var data = readSubmissionRows(form);
+  var sheet = data.sheet;
+  if (!sheet || !data.rows.length) return "Cap fila a " + form + ".";
+  var col = -1;
+  data.header.forEach(function (h, i) { if (isPhoneColumn(h)) col = i + 1; });
+  if (col === -1) return "No hi ha columna de telèfon a " + form + ".";
+  var n = data.rows.length;
+  var range = sheet.getRange(2, col, n, 1);
+  var values = range.getValues();
+  range.setNumberFormat("@");
+  range.setValues(values.map(function (r) { return [r[0] == null ? "" : String(r[0])]; }));
+  return "Fet: " + n + " files de " + form + ".";
 }
 function removeExistingSubmissionRows(form, shared) {
   if (!shared) return;
@@ -1320,7 +1358,7 @@ function handleAdmin(p) {
       case "admin_reminder":    return adminReminder(form, p.ids || (p.id ? [p.id] : []));
       case "admin_receipt":     return adminReceipt(form, p.ids || (p.id ? [p.id] : []));
       case "admin_update":      return adminUpdate(form, p.id, p.patch);
-      case "admin_update_fields": return adminUpdateFields(form, p.id, p.row, p.patch, p.preu, p.descompte);
+      case "admin_update_fields": return adminUpdateFields(form, p.id, p.row, p.patch, p.preu, p.descompte, p.importPagat, p.observacions);
       case "admin_config_get":  return adminConfigGet();
       case "admin_config_save": return adminConfigSave(p.sheet, p.header, p.rows);
       case "admin_cancel":      return adminCancel(form, p.id);
@@ -1368,6 +1406,24 @@ function computeEstat(paid, registered) {
   if (!registered || !registered.length) return "Pendent";
   if (!paid || !paid.length) return "Pendent";
   return paid.length >= registered.length ? "Pagat" : "Parcial";
+}
+
+/* ---------- Import pagat / Preu restant ----------
+   "Import pagat" és la xifra en euros que fa de font de veritat per a la comptabilitat: es
+   proposa automàticament (proporcional a les setmanes marcades com a pagades) cada cop que
+   es toquen els checkboxes de setmanes, però es pot corregir a mà des del panell (Edita nen/a)
+   per a casos especials (bestretes, pagaments parcials no lligats a setmanes senceres,
+   descomptes negociats després...). "Preu restant" es recalcula sempre a partir d'aquesta i
+   del Preu, així mai es desquadra: als informes se suma directament el que hi ha desat aquí,
+   no una estimació. */
+function computeImportPagat(preu, paidCount, registeredCount) {
+  if (!registeredCount) return 0;
+  var v = Math.round((Number(preu) || 0) * (paidCount / registeredCount));
+  return v > 0 ? v : 0;
+}
+function computePreuRestant(preu, importPagat) {
+  var v = Math.round((Number(preu) || 0) - (Number(importPagat) || 0));
+  return v > 0 ? v : 0;
 }
 
 /* ---------- Grups per edat (vestidors) ---------- */
@@ -1447,9 +1503,10 @@ function adminOverview(form) {
   var data = readSubmissionRows(form);
   var rows = data.rows;
   var weeksCfg = readWeeks(form);
+  backfillPaymentAmounts(form, data);   // garanteix Import pagat / Preu restant desats i quadrats
 
   var weekIds = weeksCfg.map(function (w) { return w.id; });
-  var ingressosTotal = 0, ingressosCobrats = 0, preuComptats = 0;
+  var ingressosTotal = 0, ingressosCobrats = 0, ingressosPendents = 0, preuComptats = 0;
   var families = {}, enviaments = {};
   var perDay = {}, ages = {}, payments = { Pagat: 0, Parcial: 0, Pendent: 0 };
   var discounts = { rdb: 0, fn: 0, germa: 0, cap: 0 };
@@ -1458,14 +1515,17 @@ function adminOverview(form) {
     var preu = num(row.Preu) || 0;
     ingressosTotal += preu;
     if (preu > 0) preuComptats++;
-    // Pagament per setmanes: estat derivat i ingressos cobrats proporcionals.
     var registered = rowRegisteredWeeks(row, weekIds);
     var paid = rowPaidWeeks(row, registered);
     var estat = computeEstat(paid, registered);
     if (estat === "Pagat") payments.Pagat++;
     else if (estat === "Parcial") payments.Parcial++;
     else payments.Pendent++;
-    if (registered.length) ingressosCobrats += preu * (paid.length / registered.length);
+    // Ingressos cobrats/pendents: sumem directament "Import pagat"/"Preu restant", que és la
+    // xifra desada (i, si cal, corregida a mà des del panell) — no una estimació proporcional
+    // per setmanes, que és el que causava el petit desquadrament d'euros.
+    ingressosCobrats += num(row["Import pagat"]) || 0;
+    ingressosPendents += (num(row["Preu restant"]) != null ? num(row["Preu restant"]) : preu);
 
     var fk = buildFamilyKey(row); if (fk) families[fk] = true;
     enviaments[adminBaseId(row.ID)] = true;
@@ -1512,7 +1572,7 @@ function adminOverview(form) {
       families: Object.keys(families).length,
       ingressos_total: Math.round(ingressosTotal),
       ingressos_cobrats: Math.round(ingressosCobrats),
-      ingressos_pendents: Math.round(ingressosTotal - ingressosCobrats),
+      ingressos_pendents: Math.round(ingressosPendents),
       preu_mitja: preuComptats ? Math.round(ingressosTotal / preuComptats) : 0
     },
     weeks: weeks,
@@ -1551,10 +1611,52 @@ function backfillGroups(form, data) {
   if (changed) sheet.getRange(2, col, n, 1).setValues(colVals);
 }
 
+// Omple "Import pagat"/"Preu restant" a les files que encara no els tinguin (migració des del
+// càlcul antic per proporció de setmanes) i recalcula "Preu restant" si Preu o Import pagat
+// han canviat (per exemple, editats a mà directament a l'Excel). Un cop una fila té "Import
+// pagat" escrit (encara que sigui 0), aquesta funció ja no el toca: les correccions manuals de
+// l'admin no es perden en tornar a carregar el panell. Escriu en bloc i només si cal.
+function backfillPaymentAmounts(form, data) {
+  var sheet = data.sheet;
+  if (!sheet || !data.rows.length) return;
+  var weekIds = readWeeks(form).map(function (w) { return w.id; });
+  var importCol = ensureColumn(sheet, data.header, "Import pagat");
+  var restantCol = ensureColumn(sheet, data.header, "Preu restant");
+  var n = data.rows.length;
+  var importVals = sheet.getRange(2, importCol, n, 1).getValues();
+  var restantVals = sheet.getRange(2, restantCol, n, 1).getValues();
+  var changed = false;
+  data.rows.forEach(function (r, i) {
+    var preu = num(r.Preu) || 0;
+    var importPagat;
+    if (str(importVals[i][0]) !== "") {
+      importPagat = num(importVals[i][0]) || 0;
+    } else {
+      var registered = rowRegisteredWeeks(r, weekIds);
+      var paid = rowPaidWeeks(r, registered);
+      importPagat = computeImportPagat(preu, paid.length, registered.length);
+      importVals[i][0] = importPagat;
+      changed = true;
+    }
+    var restant = computePreuRestant(preu, importPagat);
+    if (str(restantVals[i][0]) === "" || num(restantVals[i][0]) !== restant) {
+      restantVals[i][0] = restant;
+      changed = true;
+    }
+    r["Import pagat"] = importPagat;
+    r["Preu restant"] = restant;
+  });
+  if (changed) {
+    sheet.getRange(2, importCol, n, 1).setValues(importVals);
+    sheet.getRange(2, restantCol, n, 1).setValues(restantVals);
+  }
+}
+
 // Llista completa per a la taula + detall.
 function adminList(form) {
   var data = readSubmissionRows(form);
   backfillGroups(form, data);   // garanteix que tots els nens/es tenen grup desat (per edat)
+  backfillPaymentAmounts(form, data);   // garanteix Import pagat / Preu restant desats i quadrats
   var fields = readFields(form).filter(function (f) { return f.tipo !== "nota"; });
   var labels = fieldLabels(form);
   var childGroup = childGroupForForm(form);
@@ -1588,6 +1690,9 @@ function adminList(form) {
       preu: num(row.Preu) || 0,
       descompte: str(row.Descompte),
       estat: computeEstat(paid, registered),
+      importPagat: num(row["Import pagat"]) || 0,
+      preuRestant: (num(row["Preu restant"]) != null ? num(row["Preu restant"]) : (num(row.Preu) || 0)),
+      observacions: str(row["Observacions"] || ""),
       grups: parseGroupOverrides(str(row.Grups)),
       rebutEnviat: str(row["Rebut enviat"]),
       sapNedar: pickFirstValue(row, [/sap_nedar/i, /nedar|nadar|swim/i]),
@@ -1627,12 +1732,19 @@ function adminSetPayment(form, id, weeks, rowNum) {
   // Només acceptem setmanes en què realment està inscrit.
   var paid = (weeks || []).map(String).filter(function (w) { return registered.indexOf(w) !== -1; });
   var estat = computeEstat(paid, registered);
+  var preu = num(target.Preu) || 0;
+  var importPagat = computeImportPagat(preu, paid.length, registered.length);
+  var preuRestant = computePreuRestant(preu, importPagat);
 
   var paidCol = ensureColumn(sheet, data.header, "Setmanes pagades");
   var estatCol = ensureColumn(sheet, data.header, "Estat");
+  var importCol = ensureColumn(sheet, data.header, "Import pagat");
+  var restantCol = ensureColumn(sheet, data.header, "Preu restant");
   sheet.getRange(target.__row, paidCol, 1, 1).setValue(paid.join(", "));
   sheet.getRange(target.__row, estatCol, 1, 1).setValue(estat);
-  return { ok: true, id: id, estat: estat, paidWeeks: paid };
+  sheet.getRange(target.__row, importCol, 1, 1).setValue(importPagat);
+  sheet.getRange(target.__row, restantCol, 1, 1).setValue(preuRestant);
+  return { ok: true, id: id, estat: estat, paidWeeks: paid, importPagat: importPagat, preuRestant: preuRestant };
 }
 
 // Canvia les setmanes d'una inscripció (altes/baixes d'última hora des del panell).
@@ -1678,7 +1790,15 @@ function adminSetWeeks(form, id, weeks, rowNum, preu) {
     var preuCol = ensureColumn(sheet, data.header, "Preu");
     sheet.getRange(target.__row, preuCol, 1, 1).setValue(preuOut);
   }
-  return { ok: true, id: id, weekIds: selected, setmanes: labels.join(", "), paidWeeks: paid, estat: estat, preu: preuOut };
+
+  var importPagat = computeImportPagat(preuOut, paid.length, selected.length);
+  var preuRestant = computePreuRestant(preuOut, importPagat);
+  var importCol = ensureColumn(sheet, data.header, "Import pagat");
+  var restantCol = ensureColumn(sheet, data.header, "Preu restant");
+  sheet.getRange(target.__row, importCol, 1, 1).setValue(importPagat);
+  sheet.getRange(target.__row, restantCol, 1, 1).setValue(preuRestant);
+
+  return { ok: true, id: id, weekIds: selected, setmanes: labels.join(", "), paidWeeks: paid, estat: estat, preu: preuOut, importPagat: importPagat, preuRestant: preuRestant };
 }
 
 // Compat: marcar com a Pagat = totes les setmanes; Pendent = cap.
@@ -1985,6 +2105,7 @@ function adminPdf(form, id, rowNum) {
 function adminReminder(form, ids) {
   var settings = readSettings(form);
   var data = readSubmissionRows(form);
+  backfillPaymentAmounts(form, data);   // que "Preu restant" reflecteixi la xifra real i quadrada
   var weekIds = readWeeks(form).map(function (w) { return w.id; });
   var list = (ids || []).map(String);
   var sent = 0, lastTo = "";
@@ -2010,7 +2131,9 @@ function sendReminder(settings, form, row, registered, paid) {
   var name = adminRowName(row, form) || "la inscripció";
   var preu = num(row.Preu) || 0;
   var pendentSetmanes = registered.filter(function (w) { return paid.indexOf(w) === -1; });
-  var pendentImport = registered.length ? Math.round(preu * (pendentSetmanes.length / registered.length)) : 0;
+  // Import pendent real (el mateix que es veu al panell i a l'Excel), no una estimació
+  // proporcional per nombre de setmanes.
+  var pendentImport = num(row["Preu restant"]) != null ? num(row["Preu restant"]) : preu;
 
   var labelById = {};
   readWeeks(form).forEach(function (w) { labelById[w.id] = w.etiqueta || w.id; });
@@ -2058,6 +2181,7 @@ function sendReminder(settings, form, row, registered, paid) {
 function adminReceipt(form, ids) {
   var settings = readSettings(form);
   var data = readSubmissionRows(form);
+  backfillPaymentAmounts(form, data);   // que "Import pagat" reflecteixi la xifra real i quadrada
   var sheet = data.sheet;
   if (!sheet) return { ok: false, error: "sheet not found" };
   var weeks = readWeeks(form);
@@ -2086,8 +2210,8 @@ function adminReceipt(form, ids) {
       var registered = rowRegisteredWeeks(r, weekIds);
       var paid = rowPaidWeeks(r, registered);
       if (!paid.length) return;   // aquest jugador/a no té res pagat → no surt al rebut
-      var preu = num(r.Preu) || 0;
-      var amount = registered.length ? Math.round(preu * (paid.length / registered.length)) : 0;
+      // Import real desat (el mateix que es veu al panell i a l'Excel), no una estimació.
+      var amount = num(r["Import pagat"]) || 0;
       totalPaid += amount;
       // Totes les setmanes inscrites, marcant quines estan pagades (per pintar-les diferent).
       var labels = registered.map(function (w) { return { label: labelById[w] || w, paid: paid.indexOf(w) !== -1 }; });
@@ -2191,7 +2315,17 @@ function adminUpdate(form, id, patch) {
   }
 
   if (patch.email != null && writeFirst(/email|correu|correo/i, patch.email)) updated.email = patch.email;
-  if (patch.telefon != null && writeFirst(/telefon|telefono|mobil|movil|phone/i, patch.telefon)) updated.telefon = patch.telefon;
+  if (patch.telefon != null) {
+    for (var c = 0; c < header.length; c++) {
+      if (header[c] && isPhoneColumn(header[c])) {
+        // Format de text abans del valor: si no, un telèfon que comença per "+" es reinterpreta
+        // com una fórmula/suma i es perd el prefix (o dona error).
+        sheet.getRange(target.__row, c + 1, 1, 1).setNumberFormat("@").setValue(String(patch.telefon));
+        updated.telefon = patch.telefon;
+        break;
+      }
+    }
+  }
   return { ok: true, id: id, updated: updated };
 }
 
@@ -2199,7 +2333,7 @@ function adminUpdate(form, id, patch) {
 // {campId: valor} amb NOMÉS camps definits al formulari (mai columnes internes ni
 // fitxers), i opcionalment preu i descompte. Si canvia la data de naixement,
 // recalcula la columna Edat (de la qual depenen els grups per edat).
-function adminUpdateFields(form, id, rowNum, patch, preu, descompte) {
+function adminUpdateFields(form, id, rowNum, patch, preu, descompte, importPagat, observacions) {
   patch = patch || {};
   var data = readSubmissionRows(form);
   var sheet = data.sheet;
@@ -2215,7 +2349,11 @@ function adminUpdateFields(form, id, rowNum, patch, preu, descompte) {
     if (!editable[k]) return;
     var v = patch[k] == null ? "" : String(patch[k]);
     var col = ensureColumn(sheet, data.header, k);
-    sheet.getRange(target.__row, col, 1, 1).setValue(v);
+    var cell = sheet.getRange(target.__row, col, 1, 1);
+    // Mateix motiu que a adminUpdate: sense format de text, un telèfon amb "+" es reinterpreta
+    // com una fórmula/suma i es perd o dona error.
+    if (isPhoneColumn(k)) cell.setNumberFormat("@");
+    cell.setValue(v);
     target[k] = v;
     updated[k] = v;
   });
@@ -2237,6 +2375,24 @@ function adminUpdateFields(form, id, rowNum, patch, preu, descompte) {
     var dcol = ensureColumn(sheet, data.header, "Descompte");
     sheet.getRange(target.__row, dcol, 1, 1).setValue(target.Descompte);
   }
+  if (importPagat != null && String(importPagat) !== "") {
+    target["Import pagat"] = Math.max(0, Number(importPagat) || 0);
+    var icol = ensureColumn(sheet, data.header, "Import pagat");
+    sheet.getRange(target.__row, icol, 1, 1).setValue(target["Import pagat"]);
+  }
+  if (observacions != null) {
+    target["Observacions"] = String(observacions);
+    var ocol = ensureColumn(sheet, data.header, "Observacions");
+    sheet.getRange(target.__row, ocol, 1, 1).setValue(target["Observacions"]);
+  }
+  // "Preu restant" es recalcula sempre que Preu i/o Import pagat hagin pogut canviar, així mai
+  // queda desquadrat respecte del que es mostra al panell i a l'Excel.
+  if ((preu != null && String(preu) !== "") || (importPagat != null && String(importPagat) !== "")) {
+    var restant = computePreuRestant(num(target.Preu) || 0, num(target["Import pagat"]) || 0);
+    target["Preu restant"] = restant;
+    var rcol = ensureColumn(sheet, data.header, "Preu restant");
+    sheet.getRange(target.__row, rcol, 1, 1).setValue(restant);
+  }
 
   // Retornem els camps derivats perquè el panell refresqui la taula sense recarregar.
   return {
@@ -2247,7 +2403,10 @@ function adminUpdateFields(form, id, rowNum, patch, preu, descompte) {
     telefon: pickFirstValue(target, [/telefon|telefono|mobil|movil/i]),
     edat: edat != null ? edat : "",
     preu: num(target.Preu) || 0,
-    descompte: str(target.Descompte)
+    descompte: str(target.Descompte),
+    importPagat: num(target["Import pagat"]) || 0,
+    preuRestant: (num(target["Preu restant"]) != null ? num(target["Preu restant"]) : (num(target.Preu) || 0)),
+    observacions: str(target["Observacions"] || "")
   };
 }
 
