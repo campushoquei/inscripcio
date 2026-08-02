@@ -884,6 +884,23 @@ textarea.dedit { resize: vertical; min-height: 60px; }
 .toast.is-show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.is-error { background: var(--danger); }
 
+/* ---------- Overlay de càrrega (bloqueja mentre es desa/carrega) ---------- */
+.busy-overlay {
+  position: fixed; inset: 0; z-index: 999; background: rgba(14,42,99,.06);
+  display: flex; align-items: flex-start; justify-content: center; padding-top: 18px;
+  cursor: wait; animation: fade .15s ease;
+}
+.busy-overlay__box {
+  display: inline-flex; align-items: center; gap: 10px;
+  background: var(--navy); color: #fff; padding: 10px 18px; border-radius: 999px;
+  box-shadow: var(--shadow-lg); font-weight: 700; font-size: .86rem;
+}
+.busy-overlay__spinner {
+  width: 15px; height: 15px; border-radius: 50%; flex: none;
+  border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff;
+  animation: spin .7s linear infinite;
+}
+
 /* ---------- Skeleton ---------- */
 .sk { background: linear-gradient(90deg, var(--line-soft) 25%, #fff 50%, var(--line-soft) 75%); background-size: 200% 100%; animation: shimmer 1.3s infinite; border-radius: 6px; }
 @keyframes shimmer { to { background-position: -200% 0; } }

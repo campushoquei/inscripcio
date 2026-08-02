@@ -204,24 +204,42 @@ function setFormScope(scope) {
 }
 
 // ---- API ----
+// Comptador de peticions en curs: mentre n'hi hagi alguna, l'overlay de càrrega bloqueja tota
+// interacció amb el panell (evita que, mentre es desa un canvi, es pugui clicar cap altra cosa
+// i acabar amb l'estat desincronitzat o dues accions trepitjant-se).
+let _busyCount = 0;
+function busyStart() {
+  _busyCount++;
+  const el = $("busy-overlay");
+  if (el) el.hidden = false;
+}
+function busyEnd() {
+  _busyCount = Math.max(0, _busyCount - 1);
+  if (_busyCount === 0) { const el = $("busy-overlay"); if (el) el.hidden = true; }
+}
 async function api(action, extra) {
-  if (!SCRIPT_URL) return demoApi(action, extra);
-  const body = Object.assign({ action, token: state.token, form: state.form }, extra || {});
-  const res = await fetch(SCRIPT_URL, {
-    method: "POST",
-    headers: { "Content-Type": "text/plain;charset=utf-8" },
-    body: JSON.stringify(body)
-  });
-  const out = await res.json();
-  if (!out.ok) {
-    // "unknown action" = el servidor (Apps Script desplegat) no coneix aquesta acció, és a dir,
-    // s'està parlant amb una versió antiga del backend. Missatge clar perquè no sembli un error
-    // del panell sinó del desplegament.
-    if (String(out.error) === "unknown action")
-      throw new Error("el servidor està desactualitzat — torna a desplegar l'Apps Script (mateix desplegament → versió nova)");
-    throw new Error(out.error || "error");
+  busyStart();
+  try {
+    if (!SCRIPT_URL) return await demoApi(action, extra);
+    const body = Object.assign({ action, token: state.token, form: state.form }, extra || {});
+    const res = await fetch(SCRIPT_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify(body)
+    });
+    const out = await res.json();
+    if (!out.ok) {
+      // "unknown action" = el servidor (Apps Script desplegat) no coneix aquesta acció, és a dir,
+      // s'està parlant amb una versió antiga del backend. Missatge clar perquè no sembli un error
+      // del panell sinó del desplegament.
+      if (String(out.error) === "unknown action")
+        throw new Error("el servidor està desactualitzat — torna a desplegar l'Apps Script (mateix desplegament → versió nova)");
+      throw new Error(out.error || "error");
+    }
+    return out;
+  } finally {
+    busyEnd();
   }
-  return out;
 }
 
 // ---- Login ----
