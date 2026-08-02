@@ -1583,6 +1583,7 @@ async function saveChildEdit(rowNum) {
       if (out.importPagat != null) row.importPagat = out.importPagat;
       if (out.preuRestant != null) row.preuRestant = out.preuRestant;
       if (out.observacions != null) row.observacions = out.observacions;
+      if (out.estat) row.estat = out.estat;
     }
     recomputePayments();
     renderOccupancy();
@@ -1663,6 +1664,7 @@ function openQuickPay(r) {
       if (out.preu != null) r.preu = out.preu;
       if (out.importPagat != null) r.importPagat = out.importPagat;
       if (out.preuRestant != null) r.preuRestant = out.preuRestant;
+      if (out.estat) r.estat = out.estat;
       cleanup();
       recomputePayments();
       applyFilters();
@@ -3474,7 +3476,14 @@ async function demoApi(action, extra) {
     if (extra.importPagat != null && String(extra.importPagat) !== "") r.importPagat = Math.max(0, Number(extra.importPagat) || 0);
     if (extra.observacions != null) r.observacions = String(extra.observacions);
     r.preuRestant = Math.max(0, (Number(r.preu) || 0) - (Number(r.importPagat) || 0));
-    return { ok: true, id: r.id, updated: patch, nom: r.nom, tutor: r.tutor, email: r.email, telefon: r.telefon, edat: r.edat, preu: r.preu, descompte: r.descompte, importPagat: r.importPagat, preuRestant: r.preuRestant, observacions: r.observacions };
+    // Un pagament parcial (Import pagat > 0 però no cobreix el preu) mou l'Estat a "Parcial"
+    // encara que no s'hagi tocat cap setmana — mateix comportament que al servidor real.
+    if (extra.preu != null || extra.importPagat != null) {
+      const p = Number(r.preu) || 0, imp = Number(r.importPagat) || 0;
+      r.estat = p > 0 ? (imp >= p ? "Pagat" : imp > 0 ? "Parcial" : (r.paidWeeks || []).length ? "Parcial" : "Pendent")
+        : r.estat;
+    }
+    return { ok: true, id: r.id, updated: patch, nom: r.nom, tutor: r.tutor, email: r.email, telefon: r.telefon, edat: r.edat, estat: r.estat, preu: r.preu, descompte: r.descompte, importPagat: r.importPagat, preuRestant: r.preuRestant, observacions: r.observacions };
   }
   if (action === "admin_set_status") {
     const r = d.rows.find((x) => x.id === extra.id);

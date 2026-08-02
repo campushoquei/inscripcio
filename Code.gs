@@ -1401,8 +1401,18 @@ function rowPaidWeeks(row, registered) {
   var paid = raw.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
   return paid.filter(function (w) { return registered.indexOf(w) !== -1; });
 }
-// Estat derivat de quantes setmanes registrades estan pagades.
-function computeEstat(paid, registered) {
+// Estat de pagament: es basa en l'import real (Preu vs Import pagat) quan hi ha preu, perquè
+// un pagament parcial (per exemple, part d'una setmana, o una bestreta que no cobreix cap
+// setmana sencera) es reflecteixi com "Parcial" encara que cap setmana s'hagi marcat com a
+// pagada del tot. Si no hi ha preu definit, cau al comportament antic (per setmanes marcades).
+function computeEstat(preu, importPagat, paid, registered) {
+  var p = Number(preu) || 0;
+  var imp = Number(importPagat) || 0;
+  if (p > 0) {
+    if (imp >= p) return "Pagat";
+    if (imp > 0) return "Parcial";
+    return (paid && paid.length) ? "Parcial" : "Pendent";
+  }
   if (!registered || !registered.length) return "Pendent";
   if (!paid || !paid.length) return "Pendent";
   return paid.length >= registered.length ? "Pagat" : "Parcial";
@@ -1517,7 +1527,7 @@ function adminOverview(form) {
     if (preu > 0) preuComptats++;
     var registered = rowRegisteredWeeks(row, weekIds);
     var paid = rowPaidWeeks(row, registered);
-    var estat = computeEstat(paid, registered);
+    var estat = computeEstat(preu, num(row["Import pagat"]) || 0, paid, registered);
     if (estat === "Pagat") payments.Pagat++;
     else if (estat === "Parcial") payments.Parcial++;
     else payments.Pendent++;
@@ -1622,9 +1632,11 @@ function backfillPaymentAmounts(form, data) {
   var weekIds = readWeeks(form).map(function (w) { return w.id; });
   var importCol = ensureColumn(sheet, data.header, "Import pagat");
   var restantCol = ensureColumn(sheet, data.header, "Preu restant");
+  var estatCol = ensureColumn(sheet, data.header, "Estat");
   var n = data.rows.length;
   var importVals = sheet.getRange(2, importCol, n, 1).getValues();
   var restantVals = sheet.getRange(2, restantCol, n, 1).getValues();
+  var estatVals = sheet.getRange(2, estatCol, n, 1).getValues();
   var changed = false;
   data.rows.forEach(function (r, i) {
     var preu = num(r.Preu) || 0;
@@ -1645,10 +1657,23 @@ function backfillPaymentAmounts(form, data) {
     }
     r["Import pagat"] = importPagat;
     r["Preu restant"] = restant;
+
+    // Autoreparació de l'Estat: si Import pagat/Preu ja no coincideixen amb el que hi ha desat
+    // (per exemple, un pagament parcial fet des del panell, o un preu tocat a mà a l'Excel),
+    // el recalculem perquè mai es quedi congelat en "Pendent".
+    var registeredW = rowRegisteredWeeks(r, weekIds);
+    var paidW = rowPaidWeeks(r, registeredW);
+    var estat = computeEstat(preu, importPagat, paidW, registeredW);
+    if (str(estatVals[i][0]) !== estat) {
+      estatVals[i][0] = estat;
+      changed = true;
+    }
+    r.Estat = estat;
   });
   if (changed) {
     sheet.getRange(2, importCol, n, 1).setValues(importVals);
     sheet.getRange(2, restantCol, n, 1).setValues(restantVals);
+    sheet.getRange(2, estatCol, n, 1).setValues(estatVals);
   }
 }
 
@@ -1689,7 +1714,7 @@ function adminList(form) {
       paidWeeks: paid,
       preu: num(row.Preu) || 0,
       descompte: str(row.Descompte),
-      estat: computeEstat(paid, registered),
+      estat: computeEstat(num(row.Preu) || 0, num(row["Import pagat"]) || 0, paid, registered),
       importPagat: num(row["Import pagat"]) || 0,
       preuRestant: (num(row["Preu restant"]) != null ? num(row["Preu restant"]) : (num(row.Preu) || 0)),
       observacions: str(row["Observacions"] || ""),
@@ -1731,10 +1756,10 @@ function adminSetPayment(form, id, weeks, rowNum) {
   var registered = rowRegisteredWeeks(target, weekIds);
   // Només acceptem setmanes en què realment està inscrit.
   var paid = (weeks || []).map(String).filter(function (w) { return registered.indexOf(w) !== -1; });
-  var estat = computeEstat(paid, registered);
   var preu = num(target.Preu) || 0;
   var importPagat = computeImportPagat(preu, paid.length, registered.length);
   var preuRestant = computePreuRestant(preu, importPagat);
+  var estat = computeEstat(preu, importPagat, paid, registered);
 
   var paidCol = ensureColumn(sheet, data.header, "Setmanes pagades");
   var estatCol = ensureColumn(sheet, data.header, "Estat");
@@ -1778,11 +1803,6 @@ function adminSetWeeks(form, id, weeks, rowNum, preu) {
 
   // Poda els pagaments de setmanes tretes i recalcula l'estat amb la nova llista.
   var paid = rowPaidWeeks(target, selected);
-  var estat = computeEstat(paid, selected);
-  var paidCol = ensureColumn(sheet, data.header, "Setmanes pagades");
-  var estatCol = ensureColumn(sheet, data.header, "Estat");
-  sheet.getRange(target.__row, paidCol, 1, 1).setValue(paid.join(", "));
-  sheet.getRange(target.__row, estatCol, 1, 1).setValue(estat);
 
   var preuOut = num(target.Preu) || 0;
   if (preu != null && String(preu) !== "") {
@@ -1793,6 +1813,11 @@ function adminSetWeeks(form, id, weeks, rowNum, preu) {
 
   var importPagat = computeImportPagat(preuOut, paid.length, selected.length);
   var preuRestant = computePreuRestant(preuOut, importPagat);
+  var estat = computeEstat(preuOut, importPagat, paid, selected);
+  var paidCol = ensureColumn(sheet, data.header, "Setmanes pagades");
+  var estatCol = ensureColumn(sheet, data.header, "Estat");
+  sheet.getRange(target.__row, paidCol, 1, 1).setValue(paid.join(", "));
+  sheet.getRange(target.__row, estatCol, 1, 1).setValue(estat);
   var importCol = ensureColumn(sheet, data.header, "Import pagat");
   var restantCol = ensureColumn(sheet, data.header, "Preu restant");
   sheet.getRange(target.__row, importCol, 1, 1).setValue(importPagat);
@@ -1954,7 +1979,7 @@ function adminPdf(form, id, rowNum) {
 
   var registered = rowRegisteredWeeks(match, readWeeks(form).map(function (w) { return w.id; }));
   var paid = rowPaidWeeks(match, registered);
-  var estat = computeEstat(paid, registered);
+  var estat = computeEstat(num(match.Preu) || 0, num(match["Import pagat"]) || 0, paid, registered);
   var setmanes = str(match.Setmanes);
   var preu = num(match.Preu);
   var descompte = str(match.Descompte);
@@ -2117,7 +2142,7 @@ function adminReminder(form, ids) {
     if (!to) return;
     var registered = rowRegisteredWeeks(match, weekIds);
     var paid = rowPaidWeeks(match, registered);
-    if (computeEstat(paid, registered) === "Pagat") return;   // res a recordar
+    if (computeEstat(num(match.Preu) || 0, num(match["Import pagat"]) || 0, paid, registered) === "Pagat") return;   // res a recordar
     sendReminder(settings, form, match, registered, paid);
     sent++; lastTo = to;
   });
@@ -2385,13 +2410,23 @@ function adminUpdateFields(form, id, rowNum, patch, preu, descompte, importPagat
     var ocol = ensureColumn(sheet, data.header, "Observacions");
     sheet.getRange(target.__row, ocol, 1, 1).setValue(target["Observacions"]);
   }
-  // "Preu restant" es recalcula sempre que Preu i/o Import pagat hagin pogut canviar, així mai
-  // queda desquadrat respecte del que es mostra al panell i a l'Excel.
+  // "Preu restant" i "Estat" es recalculen sempre que Preu i/o Import pagat hagin pogut canviar,
+  // així un pagament parcial (per exemple, part d'una setmana, sense tocar cap checkbox) es
+  // reflecteix a l'Estat com "Parcial" i mai queda desquadrat respecte al panell/Excel.
+  var estatOut = null;
   if ((preu != null && String(preu) !== "") || (importPagat != null && String(importPagat) !== "")) {
     var restant = computePreuRestant(num(target.Preu) || 0, num(target["Import pagat"]) || 0);
     target["Preu restant"] = restant;
     var rcol = ensureColumn(sheet, data.header, "Preu restant");
     sheet.getRange(target.__row, rcol, 1, 1).setValue(restant);
+
+    var weekIds = readWeeks(form).map(function (w) { return w.id; });
+    var registered = rowRegisteredWeeks(target, weekIds);
+    var paidW = rowPaidWeeks(target, registered);
+    estatOut = computeEstat(num(target.Preu) || 0, num(target["Import pagat"]) || 0, paidW, registered);
+    target.Estat = estatOut;
+    var estCol = ensureColumn(sheet, data.header, "Estat");
+    sheet.getRange(target.__row, estCol, 1, 1).setValue(estatOut);
   }
 
   // Retornem els camps derivats perquè el panell refresqui la taula sense recarregar.
@@ -2402,6 +2437,7 @@ function adminUpdateFields(form, id, rowNum, patch, preu, descompte, importPagat
     email: findEmail(target),
     telefon: pickFirstValue(target, [/telefon|telefono|mobil|movil/i]),
     edat: edat != null ? edat : "",
+    estat: estatOut != null ? estatOut : str(target.Estat),
     preu: num(target.Preu) || 0,
     descompte: str(target.Descompte),
     importPagat: num(target["Import pagat"]) || 0,
