@@ -863,7 +863,7 @@ function sortRows() {
   const mul = dir === "asc" ? 1 : -1;
   state.filtered.sort((a, b) => {
     let va = a[key], vb = b[key];
-    if (key === "preu") { va = Number(va) || 0; vb = Number(vb) || 0; return (va - vb) * mul; }
+    if (key === "preu" || key === "importPagat") { va = Number(va) || 0; vb = Number(vb) || 0; return (va - vb) * mul; }
     va = String(va || "").toLowerCase(); vb = String(vb || "").toLowerCase();
     return va < vb ? -1 * mul : va > vb ? 1 * mul : 0;
   });
@@ -911,25 +911,23 @@ function renderTable() {
       <td>${esc(r.tutor || "—")}<div class="cell-sub">${esc(r.email || "")}</div></td>
       <td><div class="weeks-pills">${pills || "—"}</div></td>
       <td class="num">${r.preu ? eur(r.preu) : "—"}</td>
+      <td class="num">${eur(r.importPagat || 0)}</td>
       <td>${estatBadge(r, true)}</td>
       <td><div class="row-actions">
         ${receiptBtn}
-        <button class="iconbtn" data-resend="${esc(r.id)}" title="Reenviar correu" aria-label="Reenviar correu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z" opacity="0"/><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg></button>
       </div></td>
     </tr>`;
   }).join("");
 
   tbody.querySelectorAll("tr").forEach((tr) => {
     tr.addEventListener("click", (e) => {
-      if (e.target.closest("[data-toggle]") || e.target.closest("[data-resend]") ||
+      if (e.target.closest("[data-toggle]") ||
           e.target.closest("[data-receipt]") || e.target.closest("[data-check]")) return;
       openDrawer(state.filtered[Number(tr.dataset.i)]);
     });
   });
   tbody.querySelectorAll("[data-toggle]").forEach((b) =>
     b.addEventListener("click", (e) => { e.stopPropagation(); toggleAllPaid(b.dataset.toggle); }));
-  tbody.querySelectorAll("[data-resend]").forEach((b) =>
-    b.addEventListener("click", (e) => { e.stopPropagation(); resend(b.dataset.resend); }));
   tbody.querySelectorAll("[data-receipt]").forEach((b) =>
     b.addEventListener("click", (e) => { e.stopPropagation(); sendReceipt(b.dataset.receipt); }));
   tbody.querySelectorAll("[data-check]").forEach((c) =>
@@ -2798,10 +2796,10 @@ async function cfgAutoSave() {
 function exportCsv(rowsArg) {
   const rows = rowsArg || state.filtered;
   if (!rows.length) return toast("No hi ha res per exportar.", true);
-  const cols = ["ID", "Data", "Jugador/a", "Edat", "Tutor/a", "Email", "Telèfon", "Setmanes", "Grup", "Preu", "Descompte", "Estat"];
+  const cols = ["ID", "Data", "Jugador/a", "Edat", "Tutor/a", "Email", "Telèfon", "Setmanes", "Grup", "Preu", "Pagat", "Restant", "Descompte", "Estat", "Observacions"];
   const lines = [cols.join(";")];
   rows.forEach((r) => {
-    const vals = [r.id, fmtDate(r.ts), r.nom, r.edat, r.tutor, r.email, r.telefon, r.setmanes, csvGroups(r), r.preu, r.descompte, r.estat];
+    const vals = [r.id, fmtDate(r.ts), r.nom, r.edat, r.tutor, r.email, r.telefon, r.setmanes, csvGroups(r), r.preu, r.importPagat || 0, r.preuRestant != null ? r.preuRestant : r.preu, r.descompte, r.estat, r.observacions || ""];
     lines.push(vals.map(csvCell).join(";"));
   });
   downloadBlob("﻿" + lines.join("\r\n"), `inscripcions_${state.form || "campus"}_${new Date().toISOString().slice(0, 10)}.csv`, "text/csv;charset=utf-8");

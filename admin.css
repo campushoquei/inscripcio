@@ -961,8 +961,9 @@ textarea.dedit { resize: vertical; min-height: 60px; }
     grid-template-columns: 1fr auto auto;
     grid-template-areas:
       "name  name   price"
-      "weeks weeks  status"
-      "tutor tutor  actions";
+      "weeks weeks  pagat"
+      "tutor tutor  status"
+      ".     .      actions";
     background: #fff; border: 1px solid var(--line); border-radius: 12px;
     box-shadow: 0 1px 2px rgba(14,42,99,.05); margin: 8px 12px; padding: 10px 12px;
   }
@@ -974,8 +975,9 @@ textarea.dedit { resize: vertical; min-height: 60px; }
   .dtable td:nth-child(4) { grid-area: tutor; }      /* tutor + email */
   .dtable td:nth-child(5) { grid-area: weeks; }      /* setmanes */
   .dtable td:nth-child(6) { grid-area: price; justify-self: end; }   /* preu */
-  .dtable td:nth-child(7) { grid-area: status; justify-self: end; }   /* estat */
-  .dtable td:nth-child(8) { grid-area: actions; justify-self: end; }  /* accions */
+  .dtable td:nth-child(7) { grid-area: pagat; justify-self: end; }   /* pagat */
+  .dtable td:nth-child(8) { grid-area: status; justify-self: end; }   /* estat */
+  .dtable td:nth-child(9) { grid-area: actions; justify-self: end; }  /* accions */
 
   /* Tipografia compacta dins de la targeta */
   .dtable .cell-name { font-size: .96rem; line-height: 1.25; }
@@ -983,6 +985,8 @@ textarea.dedit { resize: vertical; min-height: 60px; }
   .dtable td:nth-child(4) { font-size: .78rem; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtable td:nth-child(4) .cell-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtable td.num { font-size: 1.35rem; font-weight: 800; color: var(--navy); text-align: right; }
+  .dtable td:nth-child(7).num { font-size: .84rem; font-weight: 700; color: #16A34A; }   /* pagat: més discret que el preu */
+  .dtable td:nth-child(7).num::before { content: "Pagat "; font-weight: 600; color: var(--ink-soft); }
   .dtable .weeks-pills { gap: 4px; }
   .dtable .wpill { padding: 1px 6px; font-size: .68rem; }
   /* Pill d'estat gran i fàcil de clicar amb el dit (aprofitem l'espai de la data) */
@@ -991,10 +995,8 @@ textarea.dedit { resize: vertical; min-height: 60px; }
 
   /* Línia separadora fina abans del tutor (no sobre la icona de rebut) */
   .dtable td:nth-child(4) { border-top: 1px solid var(--line-soft); padding-top: 6px; }
-  .dtable td:nth-child(8) { padding-top: 6px; }
+  .dtable td:nth-child(9) { padding-top: 6px; }
   .dtable .row-actions { justify-content: flex-end; gap: 2px; align-items: center; }
-  /* A mòbil només deixem el botó d'enviar rebut; amaguem el de reenviar correu */
-  .dtable .row-actions [data-resend] { display: none; }
   .dtable .row-actions .iconbtn { width: 38px; height: 38px; }
   .dtable .row-actions .iconbtn svg { width: 18px; height: 18px; }
 }
