@@ -969,11 +969,16 @@ async function setPayment(rowNum, weeks, opts) {
   // (els clics ràpids es trepitjaven i deixaven l'estat desincronitzat).
   if (row._payBusy) return;
   row._payBusy = true;
-  const prev = { paidWeeks: row.paidWeeks, estat: row.estat };
+  const prev = { paidWeeks: row.paidWeeks, estat: row.estat, importPagat: row.importPagat, preuRestant: row.preuRestant };
   // Actualització optimista: la UI respon a l'instant; després confirmem amb el servidor.
   const paid = (weeks || []).filter((w) => (row.weekIds || []).includes(w));
+  const reg = (row.weekIds || []).length;
   row.paidWeeks = paid;
-  row.estat = paid.length === 0 ? "Pendent" : paid.length >= (row.weekIds || []).length ? "Pagat" : "Parcial";
+  row.estat = paid.length === 0 ? "Pendent" : paid.length >= reg ? "Pagat" : "Parcial";
+  // Import pagat/Preu restant estimats a l'instant (proporcionals): el servidor els confirma
+  // (o corregeix) tot seguit amb la xifra real desada a l'Excel.
+  row.importPagat = reg ? Math.round((Number(row.preu) || 0) * (paid.length / reg)) : 0;
+  row.preuRestant = Math.max(0, (Number(row.preu) || 0) - row.importPagat);
   recomputePayments();
   applyFilters();
   if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
@@ -981,6 +986,8 @@ async function setPayment(rowNum, weeks, opts) {
     const out = await api("admin_set_payment", { id: row.id, row: row.row, weeks });
     row.paidWeeks = out.paidWeeks || paid;
     row.estat = out.estat;
+    if (out.importPagat != null) row.importPagat = out.importPagat;
+    if (out.preuRestant != null) row.preuRestant = out.preuRestant;
     // Re-render amb la veritat del servidor: així, si l'optimista i el servidor difereixen,
     // s'autocorregeix tot sol en lloc d'esperar al següent clic.
     recomputePayments();
@@ -988,6 +995,7 @@ async function setPayment(rowNum, weeks, opts) {
     if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
   } catch (err) {
     row.paidWeeks = prev.paidWeeks; row.estat = prev.estat;
+    row.importPagat = prev.importPagat; row.preuRestant = prev.preuRestant;
     recomputePayments(); applyFilters();
     if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
     toast("No s'ha pogut actualitzar: " + err.message, true);
@@ -1327,7 +1335,7 @@ function openDrawer(r) {
     <div class="dfield"><span class="dfield__k">Data</span><span class="dfield__v">${esc(fmtDate(r.ts))}</span></div>
     <div class="dfield"><span class="dfield__k">Formulari</span><span class="dfield__v">${esc(r.formulario || "—")}</span></div>
     <div class="dfield"><span class="dfield__k">Estat</span><span class="dfield__v">${estatBadge(r, false)}</span></div>
-    ${r.preu ? `<div class="dfield"><span class="dfield__k">Pagat / Restant</span><span class="dfield__v">${eur(pagatFet)} · ${restant > 0 ? `<b style="color:#B45309">${eur(restant)} pendents</b>` : "cobrat íntegrament"}</span></div>` : ""}
+    ${r.preu ? `<div class="dfield"><span class="dfield__k">Pagat / Restant</span><span class="dfield__v dfield__v--pay">${eur(pagatFet)} · ${restant > 0 ? `<b style="color:#B45309">${eur(restant)} pendents</b>` : "cobrat íntegrament"} <button class="iconbtn iconbtn--pay" id="dw-quickpay" title="Registrar pagament / retocar preu" aria-label="Registrar pagament">✏️</button></span></div>` : ""}
     ${r.observacions ? `<div class="dfield"><span class="dfield__k">Observacions</span><span class="dfield__v">${esc(r.observacions)}</span></div>` : ""}
   </div>`;
 
@@ -1377,6 +1385,8 @@ function openDrawer(r) {
   const dwReceipt = $("dw-receipt");
   if (dwReceipt && !receiptDone) dwReceipt.addEventListener("click", () => sendReceipt(r.id));
   $("dw-editchild").addEventListener("click", () => openEditChild(r));
+  const dwQuickPay = $("dw-quickpay");
+  if (dwQuickPay) dwQuickPay.addEventListener("click", () => openQuickPay(r));
 
   $("drawer-backdrop").hidden = false;
   $("drawer").hidden = false;
@@ -1584,6 +1594,94 @@ async function saveChildEdit(rowNum) {
     if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Desa els canvis"; }
     toast("No s'ha pogut desar: " + err.message, true);
   }
+}
+
+/* ============================================================
+   Pagament ràpid (calaix de detall) — pensat per fer-ho des del mòbil quan
+   una família paga al moment: canviar el preu i/o afegir l'import cobrat
+   sense haver d'obrir tot el mode "Edita nen/a". Reutilitza l'esquelet del
+   confirm modal (mateix backdrop/caixa), amb el seu propi contingut i
+   gestió d'esdeveniments.
+   ============================================================ */
+function openQuickPay(r) {
+  const bd = $("confirm-backdrop"), box = $("confirm");
+  const titleEl = $("confirm-title"), msgEl = $("confirm-msg");
+  const okBtn = $("confirm-ok"), cancelBtn = $("confirm-cancel");
+  const preu0 = Number(r.preu) || 0;
+  const pagat0 = Number(r.importPagat) || 0;
+
+  titleEl.textContent = "Pagament · " + (r.nom || "");
+  okBtn.textContent = "Desa";
+  okBtn.classList.remove("btn--danger"); okBtn.classList.add("btn--primary");
+  msgEl.innerHTML = `
+    <label class="qp-field"><span>Preu total (€)</span><input type="number" class="dedit" id="qp-preu" min="0" step="1" inputmode="decimal" value="${preu0}"></label>
+    <label class="qp-field"><span>Pagat fins ara (€)</span><input type="number" class="dedit" id="qp-import" min="0" step="1" inputmode="decimal" value="${pagat0}"></label>
+    <div class="qp-chips">
+      <button type="button" class="btn btn--ghost btn--sm" data-add="10">+10 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-add="20">+20 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-add="50">+50 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-allpaid>Tot pagat</button>
+    </div>
+    <div class="qp-restant">Restant: <b id="qp-restant">${eur(Math.max(0, preu0 - pagat0))}</b></div>
+  `;
+
+  const preuInput = $("qp-preu"), importInput = $("qp-import"), restantOut = $("qp-restant");
+  const refresh = () => {
+    const p = Number(preuInput.value) || 0, i = Number(importInput.value) || 0;
+    restantOut.textContent = eur(Math.max(0, Math.round(p - i)));
+  };
+  preuInput.addEventListener("input", refresh);
+  importInput.addEventListener("input", refresh);
+  msgEl.querySelectorAll("[data-add]").forEach((chip) => chip.addEventListener("click", () => {
+    importInput.value = Math.max(0, Math.round((Number(importInput.value) || 0) + Number(chip.dataset.add)));
+    refresh();
+  }));
+  const allPaidBtn = msgEl.querySelector("[data-allpaid]");
+  allPaidBtn.addEventListener("click", () => { importInput.value = Number(preuInput.value) || 0; refresh(); });
+
+  bd.hidden = false; box.hidden = false;
+  importInput.focus();
+
+  function cleanup() {
+    bd.hidden = true; box.hidden = true;
+    okBtn.removeEventListener("click", onOk);
+    cancelBtn.removeEventListener("click", onCancel);
+    bd.removeEventListener("click", onCancel);
+    document.removeEventListener("keydown", onKey, true);
+  }
+  async function onOk() {
+    const preu = Math.max(0, Number(preuInput.value) || 0);
+    const importPagat = Math.max(0, Math.round(Number(importInput.value) || 0));
+    if (preu === preu0 && importPagat === pagat0) { cleanup(); return; }
+    okBtn.disabled = true; okBtn.textContent = "Desant…";
+    try {
+      const out = await api("admin_update_fields", {
+        id: r.id, row: r.row, patch: {},
+        preu: preu !== preu0 ? preu : null,
+        importPagat: importPagat !== pagat0 ? importPagat : null
+      });
+      if (out.preu != null) r.preu = out.preu;
+      if (out.importPagat != null) r.importPagat = out.importPagat;
+      if (out.preuRestant != null) r.preuRestant = out.preuRestant;
+      cleanup();
+      recomputePayments();
+      applyFilters();
+      openDrawer(r);
+      toast("Pagament actualitzat.");
+    } catch (err) {
+      okBtn.disabled = false; okBtn.textContent = "Desa";
+      toast("No s'ha pogut desar: " + err.message, true);
+    }
+  }
+  function onCancel() { cleanup(); }
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); onCancel(); }
+    else if (e.key === "Enter" && document.activeElement !== allPaidBtn) { e.stopPropagation(); onOk(); }
+  };
+  okBtn.addEventListener("click", onOk);
+  cancelBtn.addEventListener("click", onCancel);
+  bd.addEventListener("click", onCancel);
+  document.addEventListener("keydown", onKey, true);
 }
 
 /* ============================================================

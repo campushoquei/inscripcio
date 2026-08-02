@@ -864,6 +864,16 @@ textarea.dedit { resize: vertical; min-height: 60px; }
 .confirm__msg { color: var(--ink-soft); font-size: .92rem; line-height: 1.55; margin: 0 0 20px; }
 .confirm__actions { display: flex; justify-content: flex-end; gap: 10px; }
 
+/* ---------- Pagament ràpid (dins el confirm modal) ---------- */
+.dfield__v--pay { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.iconbtn--pay { width: 30px; height: 30px; border-radius: 8px; font-size: .85rem; flex: none; }
+.qp-field { display: flex; flex-direction: column; gap: 5px; margin: 0 0 12px; font-size: .82rem; font-weight: 700; color: var(--ink); }
+.qp-field input { font-size: 1rem; padding: 10px 12px; }
+.qp-chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+.qp-chips .btn { flex: none; }
+.qp-restant { font-size: .95rem; font-weight: 700; color: var(--ink); margin: 0; }
+.qp-restant b { color: #B45309; }
+
 /* ---------- Toast ---------- */
 .toast {
   position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px);
