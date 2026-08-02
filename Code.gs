@@ -2234,9 +2234,11 @@ function adminReceipt(form, ids) {
     family.forEach(function (r) {
       var registered = rowRegisteredWeeks(r, weekIds);
       var paid = rowPaidWeeks(r, registered);
-      if (!paid.length) return;   // aquest jugador/a no té res pagat → no surt al rebut
+      var preu = num(r.Preu) || 0;
       // Import real desat (el mateix que es veu al panell i a l'Excel), no una estimació.
       var amount = num(r["Import pagat"]) || 0;
+      // Només s'inclou al rebut si ja està tot cobrat: un pagament parcial no genera rebut.
+      if (computeEstat(preu, amount, paid, registered) !== "Pagat") return;
       totalPaid += amount;
       // Totes les setmanes inscrites, marcant quines estan pagades (per pintar-les diferent).
       var labels = registered.map(function (w) { return { label: labelById[w] || w, paid: paid.indexOf(w) !== -1 }; });
@@ -2244,7 +2246,7 @@ function adminReceipt(form, ids) {
       if (names.indexOf(nm) === -1) names.push(nm);
       kids.push({ name: nm, weeks: labels, amount: amount });
     });
-    if (totalPaid <= 0) return;   // encara no s'ha cobrat res → no hi ha rebut a enviar
+    if (!kids.length) return;   // ningú de la família té tot cobrat encara → no hi ha rebut a enviar
 
     var to = family.map(findEmail).filter(Boolean)[0];
     if (!to) return;

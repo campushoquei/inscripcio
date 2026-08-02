@@ -898,8 +898,8 @@ function renderTable() {
       const gl = GROUP_LABEL[color] || color;
       return `<span class="wpill${isPaid ? " wpill--paid" : ""}" style="--wc:${hex}" title="${esc(w)} · ${esc(gl)} · ${isPaid ? "Pagada" : "Pendent"}">${esc(w)}${isPaid ? ' <span class="wpill__chk">✓</span>' : ""}</span>`;
     }).join("");
-    // El rebut només té sentit si s'ha cobrat alguna cosa (Pagat o Parcial) i hi ha correu.
-    const canReceipt = (r.estat === "Pagat" || r.estat === "Parcial") && r.email;
+    // El rebut només es pot enviar quan està tot cobrat (no amb un pagament parcial) i hi ha correu.
+    const canReceipt = r.estat === "Pagat" && r.email;
     const sent = receiptSent(r);
     const receiptBtn = canReceipt
       ? `<button class="iconbtn iconbtn--receipt${sent ? " is-sent" : ""}" data-receipt="${esc(r.id)}"${sent ? " disabled" : ""} title="${sent ? "Rebut de pagament ja enviat" : "Enviar rebut de pagament"}" aria-label="${sent ? "Rebut ja enviat" : "Enviar rebut de pagament"}">${sent ? RECEIPT_SENT_SVG : RECEIPT_SVG}</button>`
@@ -1167,15 +1167,14 @@ async function remind(ids) {
 }
 
 // Envia un rebut de pagament: un correu que confirma l'import ja pagat pel campus
-// (formulari). Té en compte els pagaments parcials (només compta les setmanes pagades).
-// El rebut és per família/correu, així que un cop enviat es marquen totes les inscripcions
-// que comparteixen aquell correu (germans) i el botó queda deshabilitat.
+// (formulari). Només s'envia si el jugador/a ja té tot pagat (un pagament parcial no genera
+// rebut). El rebut és per família/correu, així que un cop enviat es marquen totes les
+// inscripcions que comparteixen aquell correu (germans) i el botó queda deshabilitat.
 async function sendReceipt(ids) {
   const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
   const targets = list.map((id) => state.list.find((r) => r.id === id)).filter(Boolean);
-  // Només té sentit enviar rebut a qui ha pagat alguna cosa (Pagat o Parcial) i té correu.
-  const payable = targets.filter((r) => (r.estat === "Pagat" || r.estat === "Parcial") && r.email);
-  if (!payable.length) return toast("Cap inscripció amb pagament registrat i correu.", true);
+  const payable = targets.filter((r) => r.estat === "Pagat" && r.email);
+  if (!payable.length) return toast("Cap inscripció amb el pagament complet i correu.", true);
 
   const emails = [...new Set(payable.map((r) => norm(r.email)))];
   const msg = emails.length === 1
@@ -1318,8 +1317,8 @@ function openDrawer(r) {
   $("drawer-title").textContent = r.nom || "Inscripció";
   const groups = {};
   (r.detall || []).forEach((d) => { (groups[d.grup || "Dades"] = groups[d.grup || "Dades"] || []).push(d); });
-  // Rebut de pagament: disponible si s'ha cobrat alguna cosa i hi ha correu; deshabilitat si ja s'ha enviat.
-  const canReceipt = (r.estat === "Pagat" || r.estat === "Parcial") && r.email;
+  // Rebut de pagament: només si està tot pagat (no amb un parcial) i hi ha correu; deshabilitat si ja s'ha enviat.
+  const canReceipt = r.estat === "Pagat" && r.email;
   const receiptDone = receiptSent(r);
 
   let html = "";
@@ -3503,7 +3502,7 @@ async function demoApi(action, extra) {
     const emails = new Set();
     ids.forEach((id) => {
       const r = d.rows.find((x) => x.id === id);
-      if (r && r.email && r.estat !== "Pendent") emails.add(String(r.email).toLowerCase());
+      if (r && r.email && r.estat === "Pagat") emails.add(String(r.email).toLowerCase());
     });
     return { ok: true, sent: emails.size };
   }
