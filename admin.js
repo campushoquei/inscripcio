@@ -9,7 +9,7 @@
    ============================================================ */
 
 // Si la pestanya Ajustes del full té la clau SCRIPT_URL, s'actualitzarà automàticament.
-let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxVy9e4T_CF0T0k8KgxRPu22hHTd2teWPC72wRf721oP6hbSn8F4hApGT4ahi24LkLTtg/exec";
+let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxdHMeyURHeAIavnuM1Uc3Titn3dsh5xjBZ_W970A_hzcC65sVSdSVRVK6cDo7hYRQJ8Q/exec";
 
 const TOKEN_KEY = "casal_admin_token";  // token de sessió UUID (no el PIN)
 const VIEW_KEY  = "casal_admin_view2";  // formulari + filtres + ordre desats (v2: ordre per nom per defecte)
