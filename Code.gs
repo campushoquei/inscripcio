@@ -2043,21 +2043,16 @@ function adminPdf(form, id, rowNum) {
     return sectionTitle(g) + "<table style='width:100%;border-collapse:collapse'>" + rows + "</table>";
   }).join("");
 
-  // Bloc d'import: fons sòlid amb barra daurada i xifra gran en Georgia.
+  // Bloc de setmanes: fons sòlid amb barra daurada. Sense import ni preu (el PDF de la
+  // inscripció no ha de mostrar diners).
   var priceLines =
     (setmanes ? "<div style='font-size:11.5px;color:" + C.ink + ";margin-bottom:5px'><span style='color:" + C.soft + "'>Setmanes:</span> " + esc(setmanes) + "</div>" : "") +
     (descompte && descompte !== "-" ? "<div style='font-size:11.5px;color:" + C.ink + ";margin-bottom:5px'><span style='color:" + C.soft + "'>Descompte:</span> " + esc(descompte) + "</div>" : "") +
     "<div style='font-size:11.5px;color:" + C.ink + "'><span style='color:" + C.soft + "'>Estat del pagament:</span> " + esc(estat) + "</div>";
-  var weeksBlock = (setmanes || preu != null) ?
-    sectionTitle("Setmanes i import") +
+  var weeksBlock = setmanes ?
+    sectionTitle("Setmanes") +
     "<table style='width:100%;border-collapse:collapse'><tr>" +
       "<td style='background-color:" + C.softbg + ";border-left:4px solid " + C.gold + ";padding:14px 18px;vertical-align:middle'>" + priceLines + "</td>" +
-      (preu != null
-        ? "<td style='background-color:" + C.softbg + ";padding:14px 20px;text-align:right;vertical-align:middle;white-space:nowrap'>" +
-            "<div style='font-size:8.5px;font-weight:700;letter-spacing:.11em;color:" + C.soft + "'>IMPORT</div>" +
-            "<div style='font-family:Georgia,\"Times New Roman\",serif;font-size:26px;font-weight:700;color:" + C.navy + ";margin-top:2px'>" + esc(String(preu)) + " €</div>" +
-          "</td>"
-        : "") +
     "</tr></table>" : "";
 
   // Bloc de signatura: marc amb la imatge, línia i nom del signant.
