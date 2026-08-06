@@ -1327,25 +1327,46 @@ function wireHealthCardCheck(block) {
   fileWrap.appendChild(note);
 
   let lastKey = null;
-  const run = async () => {
+  let pending = null;
+  // Retorna una promesa (perquè, a més dels esdeveniments normals, l'enviament final la pugui
+  // esperar com a xarxa de seguretat: vegeu block._checkHealthCard a onSubmit).
+  const run = () => {
     const nom = nomInput.value.trim();
     if (nom.split(/\s+/).filter(Boolean).length < 2) {
-      lastKey = null; note.textContent = ""; note.style.color = "";
-      return;
+      lastKey = null; pending = null; note.textContent = ""; note.style.color = "";
+      return Promise.resolve();
     }
     const naix = naixInput ? naixInput.value.trim() : "";
     const key = nom.toLowerCase() + "|" + naix;
-    if (key === lastKey) return;
+    if (key === lastKey && pending) return pending;   // ja consultat (o en curs) amb aquest valor
     lastKey = key;
-    if (!SCRIPT_URL) return;   // mode demo: no hi ha backend a consultar
-    try {
-      const res = await fetch(`${SCRIPT_URL}?action=check_child&form=${encodeURIComponent(activeFormId)}&nom=${encodeURIComponent(nom)}&naixement=${encodeURIComponent(naix)}`);
-      const d = await res.json();
-      if (key === lastKey) applyHealthCardCheck(fileWrap, note, d, nomInput);
-    } catch (e) {}
+    if (!SCRIPT_URL) return Promise.resolve();   // mode demo: no hi ha backend a consultar
+    pending = (async () => {
+      try {
+        const res = await fetch(`${SCRIPT_URL}?action=check_child&form=${encodeURIComponent(activeFormId)}&nom=${encodeURIComponent(nom)}&naixement=${encodeURIComponent(naix)}`);
+        const d = await res.json();
+        if (key === lastKey) applyHealthCardCheck(fileWrap, note, d, nomInput);
+      } catch (e) {}
+    })();
+    return pending;
   };
+  // Esdeveniments normals mentre s'escriu a mà (blur/change de sempre, més "input" amb
+  // esmorteïment perquè no calgui sortir del camp per veure el resultat).
+  let debounceT = null;
+  const debouncedRun = () => { clearTimeout(debounceT); debounceT = setTimeout(run, 450); };
   nomInput.addEventListener("blur", run);
-  if (naixInput) naixInput.addEventListener("blur", run);
+  nomInput.addEventListener("input", debouncedRun);
+  nomInput.addEventListener("change", run);
+  if (naixInput) {
+    naixInput.addEventListener("blur", run);
+    naixInput.addEventListener("change", run);
+  }
+  // Xarxa de seguretat per a l'autocompletat del navegador: quan el navegador omple diversos
+  // camps de cop en triar un suggeriment, sovint NOMÉS dispara "input"/"change" en el camp on
+  // l'usuari ha clicat — la resta de camps queden omplerts sense disparar cap esdeveniment. Per
+  // no dependre'n, onSubmit crida explícitament aquesta funció (i espera la resposta) just
+  // abans de validar, per a tots els jugadors/es, sigui com sigui que s'hagi omplert el nom.
+  block._checkHealthCard = run;
 }
 function updateFieldReqAsterisk(wrap) {
   const label = wrap.querySelector(".field__label");
@@ -2331,6 +2352,14 @@ async function onSubmit(e) {
     revealField(consentWrap || consentInput);
     return flashNote("Cal acceptar la política de protecció de dades.");
   }
+  // Xarxa de seguretat abans de validar: si el navegador ha autocompletat el nom (i no s'ha
+  // disparat cap esdeveniment al camp), aquí forcem i esperem la comprovació de "ja tenim la
+  // targeta sanitària d'aquest nen?" per a cada jugador/a, perquè validate() vegi sempre
+  // l'obligatorietat correcta i mai deixi enviar sense targeta un nen que no hi és a la base.
+  const healthChecks = [...document.querySelectorAll(".child-block")]
+    .map((b) => (typeof b._checkHealthCard === "function" ? b._checkHealthCard() : null))
+    .filter(Boolean);
+  if (healthChecks.length) await Promise.allSettled(healthChecks);
   const { ok: formOk, firstBad } = validate();
   if (!formOk) {
     haptic([10, 45, 10]);
