@@ -98,16 +98,11 @@ function checkChildStatus(form, nomRaw, naixementRaw) {
   var typed = { given: words[0], surnames: words.slice(1), birth: birthKey(naixementRaw) };
 
   var fieldId = healthCardFieldId(form);
-  var formIds = readForms().map(function (f) { return f.id; });
-  if (formIds.indexOf("") === -1) formIds.unshift("");
+  var sheetNames = allSubmissionSheetNames();
 
   var exactName = "", hasFile = false, bestSuggestion = "", bestDist = Infinity;
-  var seenSheets = {};
-  for (var i = 0; i < formIds.length; i++) {
-    var sheetName = subsSheetName(formIds[i]);
-    if (seenSheets[sheetName]) continue;
-    seenSheets[sheetName] = true;
-    var data = readSubmissionRows(formIds[i]);
+  for (var i = 0; i < sheetNames.length; i++) {
+    var data = readSubmissionRowsBySheetName(sheetNames[i]);
     for (var r = 0; r < data.rows.length; r++) {
       var identity = childIdentity(data.rows[r]);
       if (!identity) continue;
@@ -660,12 +655,12 @@ function reuseChildFilesFromOtherForms(child, settings, payload, savedSoFar) {
   var identity = childIdentity(child.data || {});
   if (!identity) return [];   // sense identitat fiable → no arrisquem cap enllaç
 
-  var formIds = readForms().map(function (f) { return f.id; });
-  if (formIds.indexOf("") === -1) formIds.unshift("");   // inclou el formulari per defecte
+  var currentSheetName = subsSheetName(currentForm);
+  var sheetNames = allSubmissionSheetNames();
 
   var out = [];
   missing.forEach(function (f) {
-    findPreviousFileUrls(identity, f.id, currentForm, formIds).forEach(function (url) {
+    findPreviousFileUrls(identity, f.id, currentSheetName, sheetNames).forEach(function (url) {
       out.push({ field: f.id, name: "", url: url });
     });
   });
@@ -751,17 +746,17 @@ function birthKey(v) {
 }
 function pad2(n) { n = String(n); return n.length < 2 ? "0" + n : n; }
 
-// Busca als altres formularis una fila del MATEIX nen (per identitat robusta) amb fitxer al
-// camp donat. Retorna els URLs tal qual (ja no cal copiar-los: totes les carpetes de fitxers
-// són una de sola, així que reutilitzar l'URL és senzillament enllaçar el mateix fitxer).
-function findPreviousFileUrls(identity, fieldId, currentForm, formIds) {
-  var currentSheet = subsSheetName(currentForm);
+// Busca a totes les altres pestanyes d'inscripcions (allSubmissionSheetNames — no depèn de
+// "Formularios") una fila del MATEIX nen (per identitat robusta) amb fitxer al camp donat.
+// Retorna els URLs tal qual (ja no cal copiar-los: totes les carpetes de fitxers són una de
+// sola, així que reutilitzar l'URL és senzillament enllaçar el mateix fitxer).
+function findPreviousFileUrls(identity, fieldId, currentSheetName, sheetNames) {
   var seen = {};
-  for (var i = 0; i < formIds.length; i++) {
-    var sheetName = subsSheetName(formIds[i]);
-    if (sheetName === currentSheet || seen[sheetName]) continue;   // mai el full actual, ni repetits
+  for (var i = 0; i < sheetNames.length; i++) {
+    var sheetName = sheetNames[i];
+    if (sheetName === currentSheetName || seen[sheetName]) continue;   // mai el full actual, ni repetits
     seen[sheetName] = true;
-    var data = readSubmissionRows(formIds[i]);
+    var data = readSubmissionRowsBySheetName(sheetName);
     if (!data.rows.length || data.header.indexOf(fieldId) === -1) continue;
     for (var r = data.rows.length - 1; r >= 0; r--) {   // de la més recent a la més antiga
       var cell = str(data.rows[r][fieldId]);
@@ -1553,10 +1548,17 @@ function handleAdmin(p) {
 // Llegeix totes les files d'inscripció d'un formulari com a objectes {capçalera: valor}.
 // Cau per petició: es llegeix el full una sola vegada encara que es cridi diversos cops.
 function readSubmissionRows(form) {
-  var key = String(form || "");
+  return readSubmissionRowsBySheetName(subsSheetName(form));
+}
+// Igual que l'anterior però per nom de pestanya directe, sense passar per cap formulari
+// (SHEETS.forms/"Formularios"). Cal per poder llegir l'històric de formularis que ja s'han
+// reanomenat o esborrat de "Formularios": la pestanya de dades es manté intacta encara que el
+// formulari que la va crear ja no hi consti.
+function readSubmissionRowsBySheetName(sheetName) {
+  var key = "sheet:" + String(sheetName || "");
   if (_cache.subs[key]) return _cache.subs[key];
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var sheet = ss.getSheetByName(subsSheetName(form));
+  var sheet = ss.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) { _cache.subs[key] = { header: [], rows: [], sheet: sheet }; return _cache.subs[key]; }
   var lastCol = sheet.getLastColumn(), lastRow = sheet.getLastRow();
   var header = sheet.getRange(1, 1, 1, lastCol).getValues()[0].map(function (h) { return String(h).trim(); });
@@ -1569,6 +1571,23 @@ function readSubmissionRows(form) {
   });
   _cache.subs[key] = { header: header, rows: rows, sheet: sheet };
   return _cache.subs[key];
+}
+// Totes les pestanyes del full que semblen d'inscripcions (tenen "ID" i "Timestamp" a la
+// capçalera), es diguin com es diguin i tant si el formulari que les va crear encara existeix
+// a "Formularios" com si no. Servirà per buscar l'històric de nens SENSE dependre de la
+// llista de formularis: si cada any reanomenes el formulari (i li canvies l'id/hoja), les
+// pestanyes d'anys anteriors segueixen sent aquí i es continuen consultant igual.
+function isSubmissionSheet(sheet) {
+  if (!sheet || sheet.getLastRow() < 1 || sheet.getLastColumn() < 1) return false;
+  var header = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0].map(function (h) { return String(h).trim(); });
+  return header.indexOf("ID") !== -1 && header.indexOf("Timestamp") !== -1;
+}
+function allSubmissionSheetNames() {
+  var skip = {};
+  [SHEETS.settings, SHEETS.campus, SHEETS.weeks, SHEETS.fields, SHEETS.forms].forEach(function (n) { skip[n] = true; });
+  return SpreadsheetApp.getActiveSpreadsheet().getSheets()
+    .filter(function (s) { return !skip[s.getName()] && isSubmissionSheet(s); })
+    .map(function (s) { return s.getName(); });
 }
 
 // Setmanes per a les quals s'ha registrat el jugador/a (columnes 1/0).
