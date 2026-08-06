@@ -1754,6 +1754,7 @@ const CFG_SETTINGS_META = {
   email_contacto: { label: "Correu de contacte", help: "On respondran les famílies.", group: "Correu" },
   email_asunto: { label: "Assumpte del correu de confirmació", group: "Correu" },
   email_intro: { label: "Introducció del correu", long: true, group: "Correu" },
+  whatsapp_link: { label: "Enllaç del grup de WhatsApp", help: "Enllaç d'invitació del grup (WhatsApp → el grup → nom del grup → Enllaç del grup d'invitació → Copia l'enllaç). Si té valor, el correu de confirmació hi afegeix un botó per unir-s'hi. Buit = no surt. Es pot personalitzar per formulari.", group: "Correu" },
   grups_edats: { label: "Grups per edats", help: "Format: blau:4-6; vermell:7-9; taronja:10-11; verd:12-14", group: "Avançat", scope: "general" },
   carpeta_fitxers: { label: "Carpeta de fitxers al Drive", help: "On es guarden les targetes sanitàries adjuntades.", group: "Avançat", scope: "general" },
   admin_pin: { label: "PIN d'accés al panell", help: "Si el canvies, el proper login demanarà el nou.", group: "Avançat", scope: "general" },

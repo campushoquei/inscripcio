@@ -52,7 +52,9 @@ Apps Script (Code.gs) ─► Google Sheet (base de dades)
 > Nou grup → ⋮ → Enllaç del grup d'invitació → Copia l'enllaç) i enganxa'l aquí; cada família
 > que s'inscrigui el rebrà automàticament, sense feina manual per la teva part. (WhatsApp no
 > permet afegir gent a un grup automàticament amb el número de mòbil, per això és un enllaç
-> d'auto-unió i no una afegida directa.) Es pot personalitzar per formulari amb la columna `form`.
+> d'auto-unió i no una afegida directa.) Es pot personalitzar per formulari amb la columna `form`
+> — o, més còmode, des del panell d'administració: **Configuració → (selecciona el formulari) →
+> Correu de confirmació → Enllaç del grup de WhatsApp**. Cada casal pot tenir el seu propi grup.
 
 > `setmanes_titulo` = títol de la secció de setmanes/dies (es pot canviar per formulari amb la columna `form`).
 > `instruccions_pagament` = si té valor, la pantalla d'èxit mostra un bloc "Com fer el pagament"
