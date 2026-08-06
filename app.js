@@ -1308,7 +1308,82 @@ function childBlockEl(group, i, fileFields) {
   block.appendChild(rdbCheckboxEl(i));
   block.appendChild(familiaNombrosaCheckboxEl(i));
   block.appendChild(childWeeksEl(i));
+  wireHealthCardCheck(block);
   return block;
+}
+
+// Mentre s'omple el nom (i la data de naixement) d'un jugador/a, consulta el backend per saber
+// si ja hi ha una inscripció anterior d'aquest nen amb la targeta sanitària adjuntada. Si no en
+// trobem cap, la fem obligatòria per a aquesta inscripció (així ens assegurem de tenir-la sempre
+// d'algú nou); si en trobem una, l'expliquem i deixem el camp opcional com fins ara.
+function wireHealthCardCheck(block) {
+  const fileWrap = block.querySelector('.field[data-id="targeta_sanitaria"]');
+  const nomInput = block.querySelector('[data-field="nom_jugador"]');
+  if (!fileWrap || !nomInput) return;
+  const naixInput = block.querySelector('[data-field="data_naixement"]');
+
+  const note = document.createElement("p");
+  note.className = "field__help field__help--check-child";
+  fileWrap.appendChild(note);
+
+  let lastKey = null;
+  const run = async () => {
+    const nom = nomInput.value.trim();
+    if (nom.split(/\s+/).filter(Boolean).length < 2) {
+      lastKey = null; note.textContent = ""; note.style.color = "";
+      return;
+    }
+    const naix = naixInput ? naixInput.value.trim() : "";
+    const key = nom.toLowerCase() + "|" + naix;
+    if (key === lastKey) return;
+    lastKey = key;
+    if (!SCRIPT_URL) return;   // mode demo: no hi ha backend a consultar
+    try {
+      const res = await fetch(`${SCRIPT_URL}?action=check_child&form=${encodeURIComponent(activeFormId)}&nom=${encodeURIComponent(nom)}&naixement=${encodeURIComponent(naix)}`);
+      const d = await res.json();
+      if (key === lastKey) applyHealthCardCheck(fileWrap, note, d, nomInput);
+    } catch (e) {}
+  };
+  nomInput.addEventListener("blur", run);
+  if (naixInput) naixInput.addEventListener("blur", run);
+}
+function updateFieldReqAsterisk(wrap) {
+  const label = wrap.querySelector(".field__label");
+  if (!label) return;
+  const has = label.querySelector(".field__req");
+  if (wrap.dataset.required === "1" && !has) {
+    label.insertAdjacentHTML("beforeend", ' <span class="field__req">*</span>');
+  } else if (wrap.dataset.required !== "1" && has) {
+    has.remove();
+  }
+}
+function applyHealthCardCheck(fileWrap, note, d, nomInput) {
+  if (!d || !d.ok) return;
+  if (d.found && d.hasFile) {
+    fileWrap.dataset.required = "";
+    fileWrap.classList.remove("field--invalid");
+    note.textContent = "✓ Ja tenim la targeta sanitària d'aquest nen/a d'una inscripció anterior. No cal tornar-la a adjuntar (però la pots substituir si ha canviat).";
+    note.style.color = "var(--ok, #1a8f4c)";
+  } else {
+    fileWrap.dataset.required = "1";
+    note.style.color = "var(--warn, #b45309)";
+    if (d.suggestion) {
+      note.textContent = "";
+      note.append(`No trobem cap inscripció anterior amb aquest nom exacte. Volies dir «${d.suggestion}»? `);
+      const btn = document.createElement("button");
+      btn.type = "button"; btn.className = "linklike"; btn.textContent = "Fes servir aquest nom";
+      btn.style.cssText = "text-decoration:underline;font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer";
+      btn.addEventListener("click", () => {
+        nomInput.value = d.suggestion;
+        nomInput.dispatchEvent(new Event("input", { bubbles: true }));
+        nomInput.dispatchEvent(new Event("blur", { bubbles: true }));
+      });
+      note.appendChild(btn);
+    } else {
+      note.textContent = "No trobem cap inscripció anterior amb aquest nom: cal adjuntar la targeta sanitària.";
+    }
+  }
+  updateFieldReqAsterisk(fileWrap);
 }
 function collapseChild(block) {
   if (!block) return;

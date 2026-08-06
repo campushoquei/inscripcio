@@ -45,6 +45,14 @@ Apps Script (Code.gs) ─► Google Sheet (base de dades)
 | hero_horari | 9 – 13 h |
 | hero_lloc | Sant Pere de Riudebitlles |
 | hero_edats | De 4 a 16 anys |
+| whatsapp_link | https://chat.whatsapp.com/... |
+
+> `whatsapp_link` = si té valor, el correu de confirmació inclou un botó "Entrar al grup de
+> WhatsApp" amb aquest enllaç d'invitació. Crea el grup una vegada des del mòbil (WhatsApp →
+> Nou grup → ⋮ → Enllaç del grup d'invitació → Copia l'enllaç) i enganxa'l aquí; cada família
+> que s'inscrigui el rebrà automàticament, sense feina manual per la teva part. (WhatsApp no
+> permet afegir gent a un grup automàticament amb el número de mòbil, per això és un enllaç
+> d'auto-unió i no una afegida directa.) Es pot personalitzar per formulari amb la columna `form`.
 
 > `setmanes_titulo` = títol de la secció de setmanes/dies (es pot canviar per formulari amb la columna `form`).
 > `instruccions_pagament` = si té valor, la pantalla d'èxit mostra un bloc "Com fer el pagament"
@@ -106,6 +114,16 @@ l'estiu 5 setmanes, la primavera 4 dies, l'hivern 1 setmana.
 | aut_vehicle | Autorització de vehicle i cures | radio | Sí\|No | TRUE | (text llarg) | Autoritzacions | 12 |
 | drets_imatge | Drets d'imatge | radio | Sí\|No | TRUE | (text llarg) | Autoritzacions | 13 |
 | targeta_sanitaria | Còpia de la targeta sanitària | file | image/*,application/pdf | FALSE | Foto o PDF; pots saltar-ho si ja l'has enviat | Documentació | 14 |
+
+> **Targeta sanitària intel·ligent.** Encara que aquí `obligatorio` sigui `FALSE`, el
+> formulari la fa obligatòria EN VIU, camp a camp, quan el nom (i data de naixement) que
+> s'acaba d'escriure no coincideix amb cap inscripció anterior a cap formulari/any (així
+> ens assegurem de tenir-la sempre d'algú nou). Si coincideix i aquella inscripció ja la
+> tenia adjuntada, el camp queda opcional i s'avisa que ja la tenim. L'emparellament és
+> tolerant a accents, majúscules i cognoms parcials o en ordre diferent (vegeu `childIdentity`
+> a `Code.gs`); si el nom escrit s'assembla molt a un altre ja registrat però no fa match
+> exacte, es suggereix "Volies dir…?" per si és un error tipogràfic. Aquesta lògica és fixa
+> al codi (no configurable des del full).
 | nota_lopd | Protecció de dades | nota | | FALSE | (text LOPD) | Protecció de dades | 15 |
 
 Tipus disponibles: `text`, `email`, `tel`, `number`, `date`, `textarea`, `select`, `radio`, `checkbox`, `file`, **`nota`** (bloc de text sense resposta, per a avisos/autoritzacions/LOPD).
@@ -272,6 +290,17 @@ les excepcions manuals, p. ex. `S2:vermell`), i els intervals es guarden a `Ajus
 ## 6. Notes
 
 - **Fitxers**: 5 MB/fitxer i 12 MB per enviament (a dalt d'`app.js`: `MAX_FILE_MB`, `MAX_TOTAL_MB`).
+- **Carpeta de Drive única.** Tots els fitxers (targetes sanitàries, signatures…) de tots els
+  formularis/campus es desen ara directament dins **`carpeta_fitxers`** (una de sola, sense
+  subcarpetes per campus). Si un nen ja té la targeta pujada, un formulari d'un altre campus
+  la reutilitza per enllaç (no en fa còpia) i, si la torna a pujar, **substitueix** l'anterior
+  en lloc de duplicar-la — així s'estalvia espai i mai hi ha dues versions soltes del mateix
+  document.
+  > Si vens d'una versió anterior amb una subcarpeta per formulari, cal migrar-ho **un sol
+  > cop**: a l'editor d'Apps Script, executa la funció `migrateAllFilesToSingleFolder` (mira
+  > el comentari damunt seu a `Code.gs` per fer primer una prova en sec). Mou els fitxers a
+  > l'arrel, esborra els duplicats i actualitza soles les referències del full perquè cap fila
+  > quedi trencada.
 - **Drets d'imatge**: ara és Sí/No (com a la teva exportació). Legalment és més correcte que sigui opcional; deixa'l obligatori només si t'interessa forçar resposta.
 - **Diversos casals**: quan ho vulguem, s'afegeix una pestanya `Campus` i una columna `campus` a `Semanas`; el codi ja ho contempla.
 - **Correus**: Gmail ~100/dia, Workspace ~1500/dia.

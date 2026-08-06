@@ -79,10 +79,57 @@ function revokeAdminToken(tok) {
 function doGet(e) {
   resetCache();
   try {
-    var form = (e && e.parameter && e.parameter.form) ? String(e.parameter.form).trim() : "";
+    var p = (e && e.parameter) || {};
+    var form = p.form ? String(p.form).trim() : "";
+    if (p.action === "check_child") return json(checkChildStatus(form, p.nom || "", p.naixement || ""));
     return json(buildConfig(form));
   }
   catch (err) { return json({ error: String(err) }); }
+}
+
+// Consulta pública (sense fer login) que fa servir el formulari mentre s'omple: donat el nom
+// escrit i, si es té, la data de naixement, mira si ja hi ha una inscripció anterior d'aquest
+// nen a QUALSEVOL formulari/any i si aquella inscripció ja té la targeta sanitària adjuntada.
+// Serveix per decidir si cal fer obligatori tornar-la a pujar, i per suggerir un nom similar
+// si sembla un error tipogràfic ("Marc Puig" existent vs. "Marc Puigs" escrit ara).
+function checkChildStatus(form, nomRaw, naixementRaw) {
+  var words = nameWords(nomRaw);
+  if (!words.length) return { ok: true, found: false, hasFile: false, matchedName: "", suggestion: "" };
+  var typed = { given: words[0], surnames: words.slice(1), birth: birthKey(naixementRaw) };
+
+  var fieldId = healthCardFieldId(form);
+  var formIds = readForms().map(function (f) { return f.id; });
+  if (formIds.indexOf("") === -1) formIds.unshift("");
+
+  var exactName = "", hasFile = false, bestSuggestion = "", bestDist = Infinity;
+  var seenSheets = {};
+  for (var i = 0; i < formIds.length; i++) {
+    var sheetName = subsSheetName(formIds[i]);
+    if (seenSheets[sheetName]) continue;
+    seenSheets[sheetName] = true;
+    var data = readSubmissionRows(formIds[i]);
+    for (var r = 0; r < data.rows.length; r++) {
+      var identity = childIdentity(data.rows[r]);
+      if (!identity) continue;
+      if (identitiesMatch(typed, identity)) {
+        if (!exactName) exactName = identity.display;
+        if (fieldId && /https?:\/\//.test(str(data.rows[r][fieldId]))) hasFile = true;
+      } else if (identity.given === typed.given) {
+        var dist = levenshtein(typed.surnames.join(" "), identity.surnames.join(" "));
+        if (dist < bestDist) { bestDist = dist; bestSuggestion = identity.display; }
+      }
+    }
+  }
+  var suggestion = (!exactName && bestSuggestion && bestDist > 0 && bestDist <= 3) ? bestSuggestion : "";
+  return { ok: true, found: !!exactName, hasFile: hasFile, matchedName: exactName, suggestion: suggestion };
+}
+// Id del camp de tipus "file" que fa de targeta sanitària: prioritza "targeta_sanitaria" si
+// existeix (per si algun dia hi ha més d'un camp de fitxer al formulari).
+function healthCardFieldId(form) {
+  var fields = readFields(form).filter(function (f) { return f.tipo === "file"; });
+  if (!fields.length) return "";
+  var byId = fields.filter(function (f) { return f.id === "targeta_sanitaria"; });
+  return (byId[0] || fields[0]).id;
 }
 
 function doPost(e) {
@@ -339,6 +386,13 @@ function saveFiles(files, settings, payload, id) {
     var label = String(f.field || "document").replace(/[^\w\-]+/g, "_");
     // Ex.: "Marc_Puig - tarjeta_sanitaria.pdf"
     var fileName = childName + " - " + label + (ext ? "." + ext : "");
+    // Si el mateix nen ja té un fitxer amb aquest nom (mateix camp), el substituïm en lloc de
+    // duplicar-lo: estalvia espai a Drive i evita versions soltes quan algú torna a pujar la
+    // targeta sanitària.
+    try {
+      var old = folder.getFilesByName(fileName);
+      while (old.hasNext()) old.next().setTrashed(true);
+    } catch (e) {}
     var file = null;
     if (f.ref) {
       // Ja pujat en segon pla (staging): el reanomenem i el movem a la carpeta definitiva.
@@ -455,26 +509,17 @@ function reuseMissingFilesJob() {
     });
   });
 }
-// Carpeta destí: arrel/<carpeta_fitxers>/<hoja del formulari>.
-// El nom de la subcarpeta és el mateix valor de la columna "hoja" de la pestanya
-// Formularios (via subsSheetName), de manera que la carpeta de fitxers coincideix
-// amb la pestanya on es guarden les inscripcions d'aquell formulari.
+// Carpeta destí: una de sola per a tots els formularis/campus (arrel/<carpeta_fitxers>),
+// perquè un mateix nen sempre tingui el seu document en un únic lloc (sense còpies repartides
+// per cada campus/any) i es pugui reutilitzar/substituir sense duplicar espai a Drive.
 function getUploadFolder(settings, payload) {
-  var form = (payload && payload.form) || "";
-  var sub = subsSheetName(form);
-  // Fallbacks per si de cas (formulari sense hoja ni id).
-  if (!sub) sub = (payload && payload.formName) || (payload && payload.campusName) || (payload && payload.campusId) || "General";
-  sub = String(sub).replace(/[\/\\]+/g, "-").trim() || "General";
-
-  // Cau de l'ID de carpeta: evita els getFoldersByName (arrel + subcarpeta) a cada enviament amb
-  // fitxers, que són ~0.5s. Així moure una foto és més ràpid.
+  // Cau de l'ID de carpeta: evita els getFoldersByName a cada enviament amb fitxers (~0.5s).
   var cache = CacheService.getScriptCache();
-  var ckey = "folder_" + sub;
+  var ckey = "folder_all";
   var fid = cache.get(ckey);
   if (fid) { try { return DriveApp.getFolderById(fid); } catch (e) {} }
 
-  var root = getOrCreateFolder(DriveApp.getRootFolder(), settings.carpeta_fitxers || "Inscripcions - fitxers");
-  var folder = getOrCreateFolder(root, sub);
+  var folder = getOrCreateFolder(DriveApp.getRootFolder(), (settings && settings.carpeta_fitxers) || "Inscripcions - fitxers");
   try { cache.put(ckey, folder.getId(), 21600); } catch (e) {}
   return folder;
 }
@@ -490,15 +535,110 @@ function getOrCreateFolder(parent, name) {
   return it.hasNext() ? it.next() : parent.createFolder(name);
 }
 
+/* ---------- Migració ÚNICA: unificar totes les subcarpetes en una de sola ----------
+   Abans, cada formulari/campus tenia la seva pròpia subcarpeta dins "Inscripcions - fitxers".
+   Ara tots els fitxers nous es desen directament a l'arrel d'aquesta carpeta (vegeu
+   getUploadFolder). Aquesta funció mou el que ja hi havia repartit per les subcarpetes cap a
+   l'arrel; si dos fitxers tenen el mateix nom (mateix nen + mateix document, pujat a més d'un
+   campus) es queda amb un de sol i reescriu a totes les pestanyes d'inscripcions les referències
+   que apuntaven a la còpia esborrada, perquè cap fila quedi trencada.
+
+   COM EXECUTAR-LA (un sol cop, a mà):
+     1. Apps Script → obre aquest projecte → selecciona "migrateAllFilesToSingleFolder" a dalt.
+     2. Executa'l amb l'argument `true` (prova, no toca res) des de l'editor: canvia
+        temporalment la crida de sota per fer proves, o mira el registre d'execució
+        (Veure → Registres) amb l'objecte retornat: { moved, trashed, rewritten, dryRun }.
+     3. Quan els números et quadrin, torna'l a executar amb `false` (real) — per exemple
+        afegint una funció auxiliar `function runMigracioReal(){ migrateAllFilesToSingleFolder(false); }`
+        i executant aquesta.
+   Es pot tornar a executar sense perill: la segona vegada no trobarà res per moure. */
+function migrateAllFilesToSingleFolder(dryRun) {
+  var settings = readSettings("");
+  var root = getOrCreateFolder(DriveApp.getRootFolder(), settings.carpeta_fitxers || "Inscripcions - fitxers");
+
+  var nameToCanonicalUrl = {};   // nom de fitxer → URL del que es queda a l'arrel
+  var urlRewrites = {};          // URL de la còpia esborrada → URL de la que es queda
+  var moved = 0, trashed = 0;
+
+  var rootFiles = root.getFiles();
+  while (rootFiles.hasNext()) {
+    var rf = rootFiles.next();
+    nameToCanonicalUrl[rf.getName()] = rf.getUrl();
+  }
+
+  var toEmptyFolders = [];
+  var subfolders = root.getFolders();
+  while (subfolders.hasNext()) {
+    var sub = subfolders.next();
+    if (sub.getName() === "_temporals") continue;   // carpeta de pujades en curs, no tocar
+    var any = false;
+    var files = sub.getFiles();
+    while (files.hasNext()) {
+      any = true;
+      var f = files.next();
+      var name = f.getName();
+      if (nameToCanonicalUrl[name]) {
+        // Ja hi ha un fitxer amb aquest nom a l'arrel (mateix nen + document, pujat a un altre
+        // campus): és un duplicat. El descartem i apuntem qualsevol referència antiga cap al
+        // que es queda, perquè cap fila del full quedi trencada.
+        urlRewrites[f.getUrl()] = nameToCanonicalUrl[name];
+        if (!dryRun) f.setTrashed(true);
+        trashed++;
+      } else {
+        // Moure NO canvia l'ID/URL del fitxer, així que els enllaços ja desats al full
+        // segueixen funcionant sols, sense haver de reescriure res.
+        if (!dryRun) f.moveTo(root);
+        nameToCanonicalUrl[name] = f.getUrl();
+        moved++;
+      }
+    }
+    if (!any) toEmptyFolders.push(sub);
+  }
+
+  var rewritten = 0;
+  if (!dryRun && Object.keys(urlRewrites).length) rewritten = rewriteFileUrlsInAllSheets(urlRewrites);
+  if (!dryRun) toEmptyFolders.forEach(function (f) { f.setTrashed(true); });
+
+  return { moved: moved, trashed: trashed, rewritten: rewritten, dryRun: !!dryRun };
+}
+// Reescriu, a totes les pestanyes del full, qualsevol URL de la llista urlRewrites que trobi
+// dins una cel·la (les cel·les de fitxers poden tenir diverses URLs separades per salt de línia).
+function rewriteFileUrlsInAllSheets(urlRewrites) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var count = 0;
+  ss.getSheets().forEach(function (sheet) {
+    var lastRow = sheet.getLastRow(), lastCol = sheet.getLastColumn();
+    if (lastRow < 2 || lastCol < 1) return;
+    var rng = sheet.getRange(1, 1, lastRow, lastCol);
+    var values = rng.getValues();
+    var sheetChanged = false;
+    for (var r = 1; r < values.length; r++) {
+      for (var c = 0; c < values[r].length; c++) {
+        var cell = values[r][c];
+        if (typeof cell !== "string" || cell.indexOf("http") === -1) continue;
+        var cellChanged = false;
+        var newLines = cell.split("\n").map(function (line) {
+          var t = line.trim();
+          if (urlRewrites[t]) { count++; cellChanged = true; return urlRewrites[t]; }
+          return line;
+        });
+        if (cellChanged) { values[r][c] = newLines.join("\n"); sheetChanged = true; }
+      }
+    }
+    if (sheetChanged) rng.setValues(values);
+  });
+  return count;
+}
+
 /* ---------- Premium: reutilitzar fitxers d'altres campus ----------
    Si un nen no adjunta un fitxer (típicament la targeta sanitària) però ja el va adjuntar en
-   un altre formulari/campus, en copiem la imatge a la carpeta d'aquest formulari i en posem
-   l'URL a la fila, com si l'hagués tornat a adjuntar.
+   un altre formulari/campus, reutilitzem directament l'URL del fitxer que ja tenim (sense
+   copiar-lo: totes les carpetes de fitxers són ara una de sola, així que és el mateix fitxer).
    - Es pot desactivar amb l'ajust "reutilitzar_fitxers" = no/false.
    - Es pot limitar a camps concrets amb "reutilitzar_camps" = id1,id2 (per defecte, tots els
      camps de tipus fitxer).
-   - L'emparellament del nen és per nom + cognoms + data de naixement (dades del full), exigint
-     com a mínim el nom i un segon identificador, per evitar copiar el document d'un altre nen. */
+   - L'emparellament del nen és per nom + cognoms + data de naixement, tolerant a accents,
+     majúscules/minúscules i cognoms parcials o en ordre diferent (vegeu childIdentity). */
 function reuseChildFilesFromOtherForms(child, settings, payload, savedSoFar) {
   if (settings && /^(no|false|0)$/i.test(String(settings.reutilitzar_fitxers || ""))) return [];
 
@@ -517,41 +657,85 @@ function reuseChildFilesFromOtherForms(child, settings, payload, savedSoFar) {
   var missing = fileFields.filter(function (f) { return !have[f.id]; });
   if (!missing.length) return [];
 
-  var key = buildChildKey(child.data || {});
-  if (!key) return [];   // sense identitat fiable → no arrisquem cap còpia
+  var identity = childIdentity(child.data || {});
+  if (!identity) return [];   // sense identitat fiable → no arrisquem cap enllaç
 
   var formIds = readForms().map(function (f) { return f.id; });
   if (formIds.indexOf("") === -1) formIds.unshift("");   // inclou el formulari per defecte
 
-  var folder = null;     // crea/obre la carpeta només si realment trobem alguna cosa
   var out = [];
   missing.forEach(function (f) {
-    var urls = findPreviousFileUrls(key, f.id, currentForm, formIds);
-    if (!urls.length) return;
-    if (!folder) folder = getUploadFolder(settings, payload);
-    urls.forEach(function (url) {
-      var copied = copyDriveFileToFolder(url, folder, payload, f.id);
-      if (copied) out.push({ field: f.id, name: copied.name, url: copied.url });
+    findPreviousFileUrls(identity, f.id, currentForm, formIds).forEach(function (url) {
+      out.push({ field: f.id, name: "", url: url });
     });
   });
   return out;
 }
 
-// Clau d'identitat d'un nen: nom + cognoms + data de naixement (normalitzats). Funciona igual
-// amb les dades entrants (claus = id de camp) i amb una fila del full (claus = capçalera = id).
-function buildChildKey(data) {
-  var nom = "";
+// Identitat d'un nen: nom de pila + cognoms (tokenitzats, sense accents) + data de naixement.
+// Funciona igual amb les dades entrants (claus = id de camp) i amb una fila del full (claus =
+// capçalera = id). No hi ha camp de "cognoms" separat al formulari (nom_jugador porta nom i
+// cognoms junts), per això es parteix en paraules: la primera és el nom de pila, la resta cognoms.
+function childIdentity(data) {
+  var display = childDisplayName(data);
+  var words = nameWords(display);
+  if (!words.length) return null;
+  return { given: words[0], surnames: words.slice(1), birth: birthKey(findBirthdate(data)), display: display };
+}
+function childDisplayName(data) {
   for (var k in data) {
     // Exclou "cognom/apellido" (que contenen la subcadena "nom") i contactes (tutor/pare/mare).
-    if (/nom|nombre/i.test(k) && !/cognom|apellido|tutor|pare|mare|padre|madre/i.test(k) && str(data[k])) { nom = data[k]; break; }
+    if (/nom|nombre/i.test(k) && !/cognom|apellido|tutor|pare|mare|padre|madre/i.test(k) && str(data[k])) return str(data[k]).trim();
   }
-  var cognoms = pickFirstValue(data, [/cognom/i, /apellido/i]);
-  var nkey = normalizeKeyPart(nom);
-  var ckey = normalizeKeyPart(cognoms);
-  var bkey = birthKey(findBirthdate(data));
-  if (!nkey) return "";
-  if (!ckey && !bkey) return "";   // cal un segon identificador a banda del nom
-  return nkey + "|" + ckey + "@" + bkey;
+  return "";
+}
+// Treu accents/diacrítics ("Núria" → "Nuria") perquè el matching no en depengui.
+function stripAccents(s) {
+  return String(s || "").normalize("NFD").replace(/[̀-ͯ]/g, "");
+}
+// Nom en minúscules, sense accents ni puntuació, partit en paraules.
+function nameWords(v) {
+  return stripAccents(v).toLowerCase().replace(/[^a-z0-9\s]/g, " ").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+}
+// Compara dues identitats de nen de forma robusta (pensat per no arriscar mai un document
+// mèdic d'un nen a un altre):
+//  - El nom de pila ha de coincidir sempre (evita confondre germans, que comparteixen cognoms).
+//  - Si totes dues tenen cognoms: DECIDEIXEN ELLS. N'hi ha prou que coincideixi un cognom en
+//    comú (tolera que un any es doni només un cognom i un altre any els dos, en qualsevol
+//    ordre) — però si els cognoms són clarament diferents, MAI és match, encara que la data de
+//    naixement coincidís (dos nens diferents amb el mateix nom i naixement el mateix dia hi
+//    són, per desgràcia, més freqüents del que sembla en un club amb centenars d'inscrits).
+//  - Només quan falten cognoms a un dels dos costats (algú va escriure només el nom de pila)
+//    es fa servir la data de naixement com a segon identificador de reserva.
+function identitiesMatch(a, b) {
+  if (!a || !b || !a.given || !b.given || a.given !== b.given) return false;
+  var bothHaveSurnames = a.surnames.length > 0 && b.surnames.length > 0;
+  if (bothHaveSurnames) {
+    for (var i = 0; i < a.surnames.length; i++) {
+      if (b.surnames.indexOf(a.surnames[i]) !== -1) return true;
+    }
+    return false;   // cognoms presents als dos costats i cap en comú: no és el mateix nen
+  }
+  return !!(a.birth && b.birth && a.birth === b.birth);
+}
+// Distància d'edició simple (Levenshtein), per suggerir "volies dir…?" quan el nom escrit
+// s'assembla molt a un altre ja registrat però no arriba a fer match exacte.
+function levenshtein(a, b) {
+  a = String(a || ""); b = String(b || "");
+  var m = a.length, n = b.length;
+  if (!m) return n;
+  if (!n) return m;
+  var prev = [], cur = [];
+  for (var j = 0; j <= n; j++) prev[j] = j;
+  for (var i = 1; i <= m; i++) {
+    cur[0] = i;
+    for (var j2 = 1; j2 <= n; j2++) {
+      var cost = a.charAt(i - 1) === b.charAt(j2 - 1) ? 0 : 1;
+      cur[j2] = Math.min(prev[j2] + 1, cur[j2 - 1] + 1, prev[j2 - 1] + cost);
+    }
+    prev = cur.slice();
+  }
+  return prev[n];
 }
 // Normalitza una data (Date del full o text del formulari) a "yyyy-MM-dd" sense dependre del fus.
 function birthKey(v) {
@@ -567,8 +751,10 @@ function birthKey(v) {
 }
 function pad2(n) { n = String(n); return n.length < 2 ? "0" + n : n; }
 
-// Busca als altres formularis una fila del MATEIX nen amb fitxer al camp donat. Retorna els URLs.
-function findPreviousFileUrls(key, fieldId, currentForm, formIds) {
+// Busca als altres formularis una fila del MATEIX nen (per identitat robusta) amb fitxer al
+// camp donat. Retorna els URLs tal qual (ja no cal copiar-los: totes les carpetes de fitxers
+// són una de sola, així que reutilitzar l'URL és senzillament enllaçar el mateix fitxer).
+function findPreviousFileUrls(identity, fieldId, currentForm, formIds) {
   var currentSheet = subsSheetName(currentForm);
   var seen = {};
   for (var i = 0; i < formIds.length; i++) {
@@ -580,29 +766,12 @@ function findPreviousFileUrls(key, fieldId, currentForm, formIds) {
     for (var r = data.rows.length - 1; r >= 0; r--) {   // de la més recent a la més antiga
       var cell = str(data.rows[r][fieldId]);
       if (!cell || !/https?:\/\//.test(cell)) continue;
-      if (buildChildKey(data.rows[r]) === key) {
+      if (identitiesMatch(identity, childIdentity(data.rows[r]))) {
         return cell.split("\n").map(function (s) { return s.trim(); }).filter(function (s) { return /https?:\/\//.test(s); });
       }
     }
   }
   return [];
-}
-
-// Copia un fitxer de Drive (identificat per la seva URL) a la carpeta destí, amb el nom estàndard.
-function copyDriveFileToFolder(url, folder, payload, fieldId) {
-  var m = String(url).match(/[-\w]{25,}/);
-  if (!m) return null;
-  try {
-    var src = DriveApp.getFileById(m[0]);
-    var childName = (pickChild(payload) || "document").replace(/[^\w\-]+/g, "_").replace(/^_+|_+$/g, "") || "document";
-    var label = String(fieldId).replace(/[^\w\-]+/g, "_");
-    var copy = src.makeCopy(childName + " - " + label + reuseExt(src.getName()), folder);
-    return { name: copy.getName(), url: copy.getUrl() };
-  } catch (e) { return null; }
-}
-function reuseExt(name) {
-  var m = String(name || "").match(/\.([A-Za-z0-9]{1,8})$/);
-  return m ? "." + m[1].toLowerCase() : "";
 }
 
 // Afegeix URLs de fitxers a les columnes corresponents d'una fila ja desada
@@ -836,7 +1005,7 @@ function pickFirstValue(data, patterns) {
   return "";
 }
 function normalizeKeyPart(v) {
-  return str(v).toLowerCase().replace(/\s+/g, "");
+  return stripAccents(str(v)).toLowerCase().replace(/\s+/g, "");
 }
 
 /* ---------- Edat ---------- */
@@ -1068,6 +1237,16 @@ function sendConfirmation(settings, payload, rows) {
 
   var badge = "✓ Rebuda correctament" + (multi ? " &nbsp;·&nbsp; " + rows.length + " jugadors/es" : "");
 
+  // Grup de WhatsApp de les famílies: si a Ajustes hi ha un enllaç d'invitació
+  // ("whatsapp_link"), s'afegeix al correu perquè la família s'hi uneixi amb un clic.
+  var whatsappBlock = settings.whatsapp_link
+    ? "<div class='em-soft' style='background:#EAF9EF;border-left:4px solid #25D366;border-radius:9px;padding:16px 18px;margin-top:18px;text-align:center'>" +
+        "<p style='margin:0 0 10px;font-size:14px;color:#0E2A63;font-weight:700'>Uneix-te al grup de WhatsApp del casal</p>" +
+        "<p style='margin:0 0 14px;font-size:13px;color:#4B5C7A'>Hi enviarem avisos i canvis d'última hora durant les setmanes.</p>" +
+        "<a href='" + esc(settings.whatsapp_link) + "' style='display:inline-block;background:#25D366;color:#fff;text-decoration:none;font-weight:700;font-size:14px;padding:11px 22px;border-radius:999px'>💬 Entrar al grup de WhatsApp</a>" +
+      "</div>"
+    : "";
+
   // ── Versió en text pla (fallback robust) ─────────────────────────────────
   // S'envia com a part alternativa: si un client de correu no renderitza bé l'HTML, mostra
   // aquest resum net en comptes d'ensenyar el missatge "a trossos".
@@ -1091,6 +1270,7 @@ function sendConfirmation(settings, payload, rows) {
     var pe = (payload.children && payload.children[idx]) || {};
     if (pe.preu != null && pe.preu > 0) txt.push("  Preu: " + pe.preu + " €");
   });
+  if (settings.whatsapp_link) txt.push("", "Uneix-te al grup de WhatsApp del casal: " + settings.whatsapp_link);
   var textBody = txt.join("\n");
 
   // Estils de mode fosc: els clients mòbils (Gmail app, Apple Mail) enfosqueixen
@@ -1140,6 +1320,7 @@ function sendConfirmation(settings, payload, rows) {
         "<p class='em-muted' style='margin:0 0 24px;color:#4B5C7A;font-size:15px;line-height:1.65'>" + esc(intro) + "</p>" +
         sharedBlock +
         childrenBlocks +
+        whatsappBlock +
       "</div>" +
 
     "</div>" +
