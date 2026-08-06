@@ -249,10 +249,6 @@ const DEMO_CONFIG = {
     { id: "codi_postal", etiqueta: "Codi postal", tipo: "text", obligatorio: true, grupo: "Dades del pare/mare/tutor", orden: 8 },
     { id: "telefon", etiqueta: "Telèfon", tipo: "tel", obligatorio: true, grupo: "Dades del pare/mare/tutor", orden: 9 },
     { id: "email", etiqueta: "Email", tipo: "email", obligatorio: true, ayuda: "Hi enviarem la confirmació.", grupo: "Dades del pare/mare/tutor", orden: 10 },
-    // Contacte d'emergència i recollida
-    { id: "contacte_emergencia_nom", etiqueta: "Nom del contacte d'emergència", tipo: "text", obligatorio: true, ayuda: "Una persona a qui trucar si no localitzem el tutor/a.", grupo: "Contacte d'emergència", orden: 10.1 },
-    { id: "contacte_emergencia_telefon", etiqueta: "Telèfon d'emergència", tipo: "tel", obligatorio: true, grupo: "Contacte d'emergència", orden: 10.2 },
-    { id: "persones_autoritzades", etiqueta: "Persones autoritzades a recollir l'infant", tipo: "textarea", obligatorio: false, ayuda: "Nom i DNI de les persones (a més del tutor/a) autoritzades a recollir l'infant.", grupo: "Contacte d'emergència", orden: 10.3 },
     // Autoritzacions
     { id: "aut_activitat", etiqueta: "Autorització de l'activitat", tipo: "radio", opciones: "Sí|No", obligatorio: true, ayuda: T_ACTIVITAT, grupo: "Autoritzacions", orden: 11 },
     { id: "aut_vehicle", etiqueta: "Autorització de vehicle i cures", tipo: "radio", opciones: "Sí|No", obligatorio: true, ayuda: T_VEHICLE, grupo: "Autoritzacions", orden: 12 },
