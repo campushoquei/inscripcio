@@ -504,6 +504,81 @@ function reuseMissingFilesJob() {
     });
   });
 }
+/* ---------- Backfill manual: omplir targetes que falten reutilitzant-les d'altres anys ----------
+   A diferència de reuseMissingFilesJob() (que només mira les inscripcions dels últims 3 dies,
+   pensat perquè s'executi sol cada hora), aquesta funció repassa TOTES les files d'un formulari.
+   Serveix per fer un cop de mà quan s'obre un formulari nou (p. ex. el de setembre) i es vol
+   omplir de cop la targeta sanitària dels nens que ja la van pujar algun altre any/campus.
+
+   COM EXECUTAR-LA:
+     1. Apps Script (Extensions → Apps Script) → al desplegable de dalt selecciona
+        "backfillMissingHealthCards" → botó Executar.
+        Per defecte fa servir el formulari marcat com a actiu a "Formularios"; si vols un altre
+        formulari concret, canvia la línia `var form = ...` de sota per l'id exacte d'aquella
+        pestanya.
+     2. Quan acabi (mira "Veure → Registres d'execució" per saber si ha anat bé), obre la pestanya
+        "Targetes pendents" que crea/actualitza al full: hi queden llistats els nens que, encara
+        després de buscar-ho a tots els formularis/anys, no tenen la targeta pujada — són els que
+        cal reclamar a les famílies.
+   Es pot tornar a executar tantes vegades com calgui: no duplica ni toca el que ja hi és, només
+   omple el que falta. */
+function backfillMissingHealthCards() {
+  var form = defaultFormId();   // canvia-ho per un id concret (columna "id" de "Formularios") si cal
+  return backfillMissingHealthCardsForForm(form);
+}
+
+function backfillMissingHealthCardsForForm(form) {
+  resetCache();
+  form = String(form || "").trim();
+  var fieldId = healthCardFieldId(form);
+  if (!fieldId) {
+    Logger.log("Aquest formulari no té cap camp de tipus fitxer (targeta sanitària).");
+    return { filled: 0, stillMissing: [] };
+  }
+
+  var currentSheetName = subsSheetName(form);
+  var data = readSubmissionRows(form);
+  var sheetNames = allSubmissionSheetNames();
+
+  var filled = 0, stillMissing = [];
+  data.rows.forEach(function (row) {
+    var cell = str(row[fieldId]);
+    if (/https?:\/\//.test(cell)) return;   // ja en té, no cal tocar-la
+
+    var identity = childIdentity(row);
+    var name = identity ? identity.display : (childDisplayName(row) || "(sense nom)");
+    if (!identity) { stillMissing.push(name); return; }
+
+    var urls = findPreviousFileUrls(identity, fieldId, currentSheetName, sheetNames);
+    if (urls.length) {
+      var byField = {}; byField[fieldId] = urls;
+      setRowFileUrls(form, str(row.ID), byField);
+      filled++;
+    } else {
+      stillMissing.push(name);
+    }
+  });
+
+  writeMissingCardsReport(stillMissing);
+  Logger.log("Targetes omplertes: " + filled + " · Encara falten: " + stillMissing.length);
+  return { filled: filled, stillMissing: stillMissing };
+}
+
+// Escriu (sobreescrivint el que hi hagués abans) la llista de nens sense targeta a una pestanya
+// "Targetes pendents", perquè es pugui consultar directament al full sense obrir els registres
+// d'execució d'Apps Script.
+function writeMissingCardsReport(names) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetName = "Targetes pendents";
+  var sheet = ss.getSheetByName(sheetName) || ss.insertSheet(sheetName);
+  sheet.clear();
+  sheet.getRange(1, 1, 1, 2).setValues([["Nen/a", "Generat"]]);
+  var stamp = Utilities.formatDate(new Date(), "Europe/Madrid", "dd/MM/yyyy HH:mm");
+  if (names.length) {
+    sheet.getRange(2, 1, names.length, 2).setValues(names.map(function (n) { return [n, stamp]; }));
+  }
+}
+
 // Carpeta destí: una de sola per a tots els formularis/campus (arrel/<carpeta_fitxers>),
 // perquè un mateix nen sempre tingui el seu document en un únic lloc (sense còpies repartides
 // per cada campus/any) i es pugui reutilitzar/substituir sense duplicar espai a Drive.
