@@ -98,25 +98,70 @@ function checkChildStatus(form, nomRaw, naixementRaw) {
   var typed = { given: words[0], surnames: words.slice(1), birth: birthKey(naixementRaw) };
 
   var fieldId = healthCardFieldId(form);
-  var sheetNames = allSubmissionSheetNames();
+  var dir = childDirectory(fieldId);
 
   var exactName = "", hasFile = false, bestSuggestion = "", bestDist = Infinity;
-  for (var i = 0; i < sheetNames.length; i++) {
-    var data = readSubmissionRowsBySheetName(sheetNames[i]);
-    for (var r = 0; r < data.rows.length; r++) {
-      var identity = childIdentity(data.rows[r]);
-      if (!identity) continue;
-      if (identitiesMatch(typed, identity)) {
-        if (!exactName) exactName = identity.display;
-        if (fieldId && /https?:\/\//.test(str(data.rows[r][fieldId]))) hasFile = true;
-      } else if (identity.given === typed.given) {
-        var dist = levenshtein(typed.surnames.join(" "), identity.surnames.join(" "));
-        if (dist < bestDist) { bestDist = dist; bestSuggestion = identity.display; }
-      }
+  for (var i = 0; i < dir.length; i++) {
+    var identity = dir[i];
+    if (identitiesMatch(typed, identity)) {
+      if (!exactName) exactName = identity.display;
+      if (identity.hasFile) hasFile = true;
+    } else if (identity.given === typed.given) {
+      var dist = levenshtein(typed.surnames.join(" "), identity.surnames.join(" "));
+      if (dist < bestDist) { bestDist = dist; bestSuggestion = identity.display; }
     }
   }
   var suggestion = (!exactName && bestSuggestion && bestDist > 0 && bestDist <= 3) ? bestSuggestion : "";
   return { ok: true, found: !!exactName, hasFile: hasFile, matchedName: exactName, suggestion: suggestion };
+}
+// Índex lleuger (nom+cognoms+naixement+si té targeta, SENSE la resta de columnes) de tots els
+// nens de totes les pestanyes d'inscripcions, per al camp de fitxer "fieldId" donat. Es guarda
+// en cache llarga per pestanya (CacheService, útil ENTRE peticions: cada petició al formulari és
+// una execució nova i _cache no es comparteix entre elles). El formulari fa una consulta per
+// cada canvi de nom mentre s'escriu: abans, cada una rellegia TOTES les columnes de TOTES les
+// pestanyes d'inscripcions (car); ara, un cop escalfada la cau, és gairebé instantani.
+//
+// El formulari està obert mesos i les inscripcions arriben espaiades (dies), no de seguit: una
+// cau curta (segons) no ajuda gaire perquè gairebé sempre ja ha caducat quan arriba la següent
+// família. Per això dura tant com permet CacheService (6h) — i per no servir "no hi és" desfasat
+// durant hores, es refresca sola cada cop que es desa una inscripció (invalidateChildDirectoryCache,
+// cridat des de saveRow/setRowFileUrls) i s'escalfa en obrir el formulari (buildConfig), perquè
+// el primer nom que s'escriu ja trobi la cau calenta.
+var CHILD_DIR_CACHE_SECS = 21600;
+function childDirectory(fieldId) {
+  var sheetNames = allSubmissionSheetNames();
+  var dir = [];
+  for (var i = 0; i < sheetNames.length; i++) {
+    dir = dir.concat(childIndexForSheet(sheetNames[i], fieldId));
+  }
+  return dir;
+}
+function childIndexForSheet(sheetName, fieldId) {
+  var sc = CacheService.getScriptCache();
+  var ckey = "child_idx_" + fieldId + ":" + sheetName;
+  var hit = sc.get(ckey);
+  if (hit != null) { try { return JSON.parse(hit); } catch (e) {} }
+
+  var data = readSubmissionRowsBySheetName(sheetName);
+  var idx = [];
+  for (var r = 0; r < data.rows.length; r++) {
+    var identity = childIdentity(data.rows[r]);
+    if (!identity) continue;
+    identity.hasFile = !!(fieldId && /https?:\/\//.test(str(data.rows[r][fieldId])));
+    idx.push(identity);
+  }
+  try { sc.put(ckey, JSON.stringify(idx), CHILD_DIR_CACHE_SECS); } catch (e) {}
+  return idx;
+}
+// Buida la cau de l'índex de nens d'una pestanya concreta (tots els fieldId possibles: en la
+// pràctica només n'hi ha un, "targeta_sanitaria", però es netegen tots els camps de fitxer
+// coneguts per no dependre'n). Cal cridar-ho just després de desar/actualitzar una fila amb
+// fitxer, perquè la cau (6h) no faci dir "no hi és" a una inscripció acabada d'entrar.
+function invalidateChildDirectoryCache(sheetName, fieldIds) {
+  if (!sheetName) return;
+  var sc = CacheService.getScriptCache();
+  var ids = (fieldIds && fieldIds.length) ? fieldIds : [""];
+  try { sc.removeAll(ids.map(function (fid) { return "child_idx_" + fid + ":" + sheetName; })); } catch (e) {}
 }
 // Id del camp de tipus "file" que fa de targeta sanitària: prioritza "targeta_sanitaria" si
 // existeix (per si algun dia hi ha més d'un camp de fitxer al formulari).
@@ -270,6 +315,12 @@ function buildConfig(form) {
   var forms = readForms();
   var info = { id: form, nombre: "", habilitado: true };
   forms.forEach(function (f) { if (f.id === form) info = f; });
+  // Escalfa la cau de l'índex de nens (targeta sanitària) mentre es carrega el formulari, no
+  // quan la família ja ha arribat al nom del fill: així, si la cau (6h) havia caducat, l'escaneig
+  // car dels fulls queda amagat darrere el temps que la família ja passa omplint la resta de
+  // camps abans d'arribar-hi, en lloc de notar-se just quan escriu el nom. Si falla, no ha de
+  // trencar la càrrega del formulari.
+  try { var fid = healthCardFieldId(form); if (fid) childDirectory(fid); } catch (e) {}
   return {
     settings: readSettings(form),
     campuses: readCampuses(),
@@ -781,10 +832,16 @@ function identitiesMatch(a, b) {
   if (!a || !b || !a.given || !b.given || a.given !== b.given) return false;
   var bothHaveSurnames = a.surnames.length > 0 && b.surnames.length > 0;
   if (bothHaveSurnames) {
+    var sameSurname = false;
     for (var i = 0; i < a.surnames.length; i++) {
-      if (b.surnames.indexOf(a.surnames[i]) !== -1) return true;
+      if (b.surnames.indexOf(a.surnames[i]) !== -1) { sameSurname = true; break; }
     }
-    return false;   // cognoms presents als dos costats i cap en comú: no és el mateix nen
+    if (!sameSurname) return false;   // cognoms presents als dos costats i cap en comú: no és el mateix nen
+    // Nom i cognom coincideixen, però podria tractar-se de dos nens diferents amb el mateix
+    // nom (passa més sovint del que sembla). Si totes dues bandes tenen data de naixement,
+    // ha de coincidir també; si en falta a algun costat, es manté el match tolerant d'abans.
+    if (a.birth && b.birth && a.birth !== b.birth) return false;
+    return true;
   }
   return !!(a.birth && b.birth && a.birth === b.birth);
 }
@@ -865,6 +922,9 @@ function setRowFileUrls(form, id, byField) {
     var ex = String(cell.getValue() || "").trim();
     cell.setValue(ex ? ex + "\n" + byField[field].join("\n") : byField[field].join("\n"));
   });
+  // Acaba d'aparèixer un fitxer a aquesta pestanya (reutilització en segon pla): la cau de
+  // l'índex de nens (6h) quedaria dient "no en té" fins que caduqués.
+  invalidateChildDirectoryCache(subsSheetName(form), Object.keys(byField));
 }
 
 // El full mostra les dates (Timestamp inclòs) en la zona horària del document. La forcem a
@@ -882,7 +942,9 @@ function saveRow(id, payload, data) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ensureSpainTimezone(ss);   // l'hora de recepció (Timestamp) sempre en hora d'Espanya
   var name = subsSheetName(form);
-  var sheet = ss.getSheetByName(name) || ss.insertSheet(name);
+  var existingSheet = ss.getSheetByName(name);
+  var sheet = existingSheet || ss.insertSheet(name);
+  if (!existingSheet) invalidateSubmissionSheetNamesCache();   // pestanya nova: la llista cachejada ja no hi pensa
 
   var fields = readFields(form).filter(function (f) { return f.tipo !== "nota"; });
   var weeks = readWeekDefs(form);   // només cal id/etiqueta per planificar columnes (no comptar places)
@@ -963,6 +1025,10 @@ function saveRow(id, payload, data) {
       sheet.getRange(newRowIndex, i + 1, 1, 1).setNumberFormat("@").setValue(row[i] == null ? "" : String(row[i]));
     }
   });
+  // Acaba d'entrar un nen nou (potser amb targeta) en aquesta pestanya: la cau de l'índex
+  // (6h) quedaria desfasada fins que caduqués si no la buidem ara mateix.
+  var fileFieldIds = fields.filter(function (f) { return f.tipo === "file"; }).map(function (f) { return f.id; });
+  invalidateChildDirectoryCache(name, fileFieldIds);
 }
 // Detecta la columna de telèfon amb qualsevol dels noms/ids que fem servir al formulari.
 function isPhoneColumn(name) { return /telefon|telefono|mobil|movil|phone/i.test(String(name || "")); }
@@ -1658,11 +1724,24 @@ function isSubmissionSheet(sheet) {
   return header.indexOf("ID") !== -1 && header.indexOf("Timestamp") !== -1;
 }
 function allSubmissionSheetNames() {
+  // Cau curta entre peticions: comprovar quines pestanyes semblen d'inscripcions llegeix la
+  // capçalera de TOTES les pestanyes del full (una crida per pestanya), cosa que es notava molt
+  // al check en temps real de la targeta sanitària (una petició per cada canvi de nom escrit).
+  var sc = CacheService.getScriptCache();
+  var ckey = "sub_sheet_names";
+  var hit = sc.get(ckey);
+  if (hit != null) { try { return JSON.parse(hit); } catch (e) {} }
+
   var skip = {};
   [SHEETS.settings, SHEETS.campus, SHEETS.weeks, SHEETS.fields, SHEETS.forms].forEach(function (n) { skip[n] = true; });
-  return SpreadsheetApp.getActiveSpreadsheet().getSheets()
+  var names = SpreadsheetApp.getActiveSpreadsheet().getSheets()
     .filter(function (s) { return !skip[s.getName()] && isSubmissionSheet(s); })
     .map(function (s) { return s.getName(); });
+  try { sc.put(ckey, JSON.stringify(names), CHILD_DIR_CACHE_SECS); } catch (e) {}
+  return names;
+}
+function invalidateSubmissionSheetNamesCache() {
+  try { CacheService.getScriptCache().remove("sub_sheet_names"); } catch (e) {}
 }
 
 // Setmanes per a les quals s'ha registrat el jugador/a (columnes 1/0).
