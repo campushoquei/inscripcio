@@ -7,7 +7,7 @@
 // 🔧 Enganxa aquí la URL del teu Apps Script (acaba en /exec).
 // Buida = MODE DEMO amb dades d'exemple.
 // Si la pestanya Ajustes del full té la clau SCRIPT_URL, s'actualitzarà automàticament.
-let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzE_k_XmCIqxh_CL3spbE7-y4xyTMoQqqS29TA3clfWetIdTru7v_HqRRDBR_wRKCM3UQ/exec";
+let SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzPCHRditu2zE4lj-ldZPp5TaU0w68eCBj9i_exeVgz-FKnxJq0VqqrWHLSbM9SCha1bA/exec";
 
 // 🔧 Quin formulari es mostra. Es llegeix de la URL: ...index.html?form=primavera
 // Buit = formulari per defecte (les files del full sense columna "form").
