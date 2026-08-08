@@ -1145,9 +1145,16 @@ function toggleChildrenPopup() {
   else openChildrenPopup();
 }
 
-function validateWizardStep() {
+async function validateWizardStep() {
   const step = wizardSteps[wizardStep];
   if (!step) return true;
+  // Com a l'enviament final: espera la comprovació (asíncrona) de si cal la targeta
+  // sanitària abans de validar, perquè "Següent" no deixi passar un pas amb el camp
+  // encara marcat com opcional només perquè la consulta al servidor no ha arribat.
+  const healthChecks = [...step.querySelectorAll(".child-block")]
+    .map((b) => (typeof b._checkHealthCard === "function" ? b._checkHealthCard() : null))
+    .filter(Boolean);
+  if (healthChecks.length) await Promise.allSettled(healthChecks);
   let ok = true, firstBad = null;
   step.querySelectorAll(".field[data-required='1']").forEach((wrap) => {
     const valid = validateSingleField(wrap);
@@ -1164,8 +1171,8 @@ function validateWizardStep() {
   return ok;
 }
 
-function wizardNext() {
-  if (!validateWizardStep()) { haptic([10, 45, 10]); flashNote("Revisa els camps marcats."); return; }
+async function wizardNext() {
+  if (!(await validateWizardStep())) { haptic([10, 45, 10]); flashNote("Revisa els camps marcats."); return; }
   clearNote();
   haptic(8);
   wizardStep = Math.min(wizardStep + 1, wizardSteps.length - 1);
@@ -2126,14 +2133,23 @@ function revealField(wrap) {
   if (!wrap) return;
   const block = wrap.closest(".child-block");
   if (block && block.classList.contains("child-block--collapsed")) expandChild(block);
+  let switchedStep = false;
   if (wizardSteps.length) {
     const section = wrap.closest(".section");
     const stepIdx = section ? wizardSteps.indexOf(section) : -1;
-    if (stepIdx >= 0 && stepIdx !== wizardStep) { wizardStep = stepIdx; renderWizardStep(false); }
+    if (stepIdx >= 0 && stepIdx !== wizardStep) { wizardStep = stepIdx; renderWizardStep(false); switchedStep = true; }
   }
-  wrap.scrollIntoView({ behavior: "smooth", block: "center" });
-  const focusable = wrap.querySelector("input:not([type=hidden]), select, textarea");
-  if (focusable && focusable.focus) { try { focusable.focus({ preventScroll: true }); } catch {} }
+  const scrollAndFocus = () => {
+    wrap.scrollIntoView({ behavior: "smooth", block: "center" });
+    const focusable = wrap.querySelector("input:not([type=hidden]), select, textarea");
+    if (focusable && focusable.focus) { try { focusable.focus({ preventScroll: true }); } catch {} }
+  };
+  // Si acabem de canviar de pas del wizard (un pas amagat passa a visible), el
+  // navegador encara no ha fet el layout del nou pas: fer scrollIntoView en el
+  // mateix tick calcula malament la posició (típic amb camps com la targeta
+  // sanitària, que només es revelen des d'un altre pas). Esperem un frame.
+  if (switchedStep) requestAnimationFrame(() => requestAnimationFrame(scrollAndFocus));
+  else scrollAndFocus();
 }
 
 // ---- Modal de confirmació (substitueix window.confirm, que trenca el disseny) ----
@@ -2569,9 +2585,29 @@ function showDone(shared, children, campusName, result) {
     : "";
   els.doneSummary.innerHTML = "<dl>" + items.map(([k, v]) => `<dt>${escapeHtml(k)}</dt><dd>${escapeHtml(v)}</dd>`).join("") + "</dl>" + totalHtml;
   renderDonePayment(s);
+  renderDoneWhatsapp(s);
   window.scrollTo({ top: 0, behavior: "smooth" });
   updateAllPrices();
   updateProgress();
+}
+// Grup de WhatsApp de les famílies a la pantalla d'èxit: com que el formulari
+// es fa sobretot des del mòbil, molta gent no arriba a obrir el correu de
+// confirmació. Mostrem el mateix avís i botó verd aquí, si hi ha enllaç configurat.
+function renderDoneWhatsapp(s) {
+  let wa = document.getElementById("done-whatsapp");
+  const link = String(s.whatsapp_link || "").trim();
+  if (!link) { if (wa) wa.hidden = true; return; }
+  if (!wa) {
+    wa = document.createElement("div");
+    wa.id = "done-whatsapp"; wa.className = "done__whatsapp";
+    const pay = document.getElementById("done-pay");
+    (pay || els.doneSummary).insertAdjacentElement("afterend", wa);
+  }
+  wa.hidden = false;
+  wa.innerHTML =
+    `<p class="done__whatsapp-title">Uneix-te al grup de WhatsApp del casal</p>` +
+    `<p class="done__whatsapp-text">Hi enviarem avisos i canvis d'última hora durant les setmanes.</p>` +
+    `<a class="done__whatsapp-btn" href="${escapeHtml(link)}" target="_blank" rel="noopener">💬 Entrar al grup de WhatsApp</a>`;
 }
 // Instruccions de pagament a la pantalla d'èxit. Surten de la clau de Settings
 // `instruccions_pagament` (personalitzable per formulari amb la columna `form`);
@@ -3041,6 +3077,10 @@ function prefillFamilySelection(entry, selectedIdxs) {
     // NO restaurem les setmanes triades altres vegades: cada formulari/campus té les
     // seves pròpies setmanes i dates, i deixar-les marcades porta a confusions (marcar
     // setmanes que no es volen). L'usuari les ha de triar sempre de nou.
+    // El nom ja el tenim: llancem ja la comprovació de la targeta sanitària (en lloc
+    // d'esperar a "Següent"/"Enviar"), així la consulta al servidor va per davant
+    // mentre l'usuari continua omplint la resta del formulari.
+    if (typeof block._checkHealthCard === "function") block._checkHealthCard();
   });
   updateAllPrices();
   updateProgress();

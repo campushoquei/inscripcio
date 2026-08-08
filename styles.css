@@ -2348,6 +2348,28 @@ html { scroll-padding-bottom: 84px; }
 @media print {
   .done__pay { border: 1px solid #ccc; background: none; }
 }
+.done__whatsapp {
+  text-align: center; max-width: 460px; margin: -8px auto 26px; padding: 16px 18px;
+  background: rgba(37,211,102,.08); border: 1px solid rgba(37,211,102,.28);
+  border-left: 4px solid #25D366; border-radius: var(--radius-sm);
+}
+.done__whatsapp[hidden] { display: none; }
+.done__whatsapp-title { margin: 0 0 6px; font-weight: 800; font-size: .95rem; color: var(--navy); }
+.done__whatsapp-text { margin: 0 0 12px; font-size: .88rem; color: var(--ink-soft); }
+.done__whatsapp-btn {
+  display: inline-block; background: #25D366; color: #fff; text-decoration: none;
+  font-weight: 700; font-size: .92rem; padding: 11px 22px; border-radius: 999px;
+}
+.done__whatsapp-btn:hover { background: #1fb958; }
+@media (prefers-color-scheme: dark) {
+  .done__whatsapp {
+    background: rgba(37,211,102,.1); border-color: rgba(37,211,102,.32);
+  }
+}
+@media print {
+  .done__whatsapp { border: 1px solid #ccc; background: none; }
+  .done__whatsapp-btn { border: 1px solid #25D366; color: #25D366; background: none; }
+}
 
 /* ============================================================
    Robustesa i micro-UX: honeypot, edat, camp vàlid, places
