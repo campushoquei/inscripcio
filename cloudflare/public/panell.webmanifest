@@ -1,0 +1,2 @@
+{ "name": "Panell del Campus d'Hoquei", "short_name": "Panell Hoquei", "start_url": "/admin", "scope": "/", "display": "standalone", "background_color": "#0E2A63", "theme_color": "#0E2A63", "lang": "ca",
+  "icons": [{ "src": "/icona-192.png", "sizes": "192x192", "type": "image/png" }, { "src": "/icona-512.png", "sizes": "512x512", "type": "image/png" }] }

@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ca">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{TITOL}}</title>
+  <meta name="description" content="{{DESCRIPCIO}}" />
+  <meta name="theme-color" content="#0E2A63" />
+  <meta property="og:title" id="og-title" content="{{TITOL}}" />
+  <meta property="og:description" id="og-desc" content="{{DESCRIPCIO}}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:locale" content="ca_ES" />
+  <link rel="icon" type="image/png" href="/icona-192.png" />
+  <link rel="apple-touch-icon" href="/icona-192.png" />
+  <link rel="preload" href="/fonts/hanken.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/anton.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="modulepreload" href="/comu.js" />
+  <link rel="modulepreload" href="/cp.js" />
+  <link rel="stylesheet" href="/formulari.css" />
+</head>
+<body>
+  <!-- Capçalera -->
+  <header class="topbar">
+    <div class="wrap topbar__inner">
+      <span class="emblem" aria-hidden="true">
+        <img src="/icona-192.png" alt="Campus Hoquei Riudebitlles" />
+      </span>
+      <span class="topbar__titles">
+        <span class="topbar__camp" data-camp-name>Campus Hoquei Riudebitlles</span>
+        <span class="topbar__club" data-club>El plaer de jugar!</span>
+      </span>
+      <!-- Xip de resum (wizard mòbil, passos ≥2): jugadors + total; obre el desglossament -->
+      <button class="topbar__price" id="topbar-price" type="button" hidden aria-label="Resum de la inscripció">
+        <svg class="wc__people" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"/></svg>
+        <span id="topbar-price-count"></span>
+        <span class="wc__price" id="topbar-price-amount" hidden></span>
+        <svg class="wc__chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Hero amb pista d'hoquei -->
+  <section class="hero hero--init" id="hero">
+    <div class="rink" aria-hidden="true">
+      <span class="rink__perim"></span>
+      <span class="rink__mid"></span>
+      <span class="rink__circle"></span>
+      <span class="rink__spot"></span>
+      <span class="rink__d"></span>
+      <span class="rink__goal"></span>
+      <span class="rink__crease"></span>
+      <span class="rink__crease-spot"></span>
+      <span class="rink__penalty-spot"></span>
+    </div>
+    <div class="wrap hero__inner">
+      <p class="eyebrow"><span data-tagline>Inscripcions obertes</span></p>
+      <h1 class="hero__title" data-hero-title>Campus d'Hoquei Riudebitlles</h1>
+      <p class="hero__lead" data-intro>Completa la inscripció, tria les setmanes i rep la confirmació al correu.</p>
+      <!-- Fitxa de convocatòria: xips de dades (dates, horari, lloc...) des de Settings -->
+      <div class="hero-facts" id="hero-facts" hidden></div>
+    </div>
+    <nav class="hero-nav" id="hero-nav" aria-label="Formularis disponibles" hidden></nav>
+  </section>
+
+  <main class="wrap main" id="main">
+    <!-- Barra de "ja t'havíem vist" -->
+    <div class="returning" id="returning" hidden>
+      <button type="button" class="returning__toggle" id="returning-toggle" aria-expanded="false" aria-controls="returning-panel">
+        <span class="returning__icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v5h5"/><path d="M3.05 13A9 9 0 1 0 6 5.3L3 8"/><path d="M12 7v5l3 2"/></svg>
+        </span>
+        <span class="returning__head">
+          <span class="returning__title" id="returning-title">Ja t'havíem vist per aquí</span>
+          <span class="returning__hint" id="returning-text">Recupera dades d'una inscripció anterior</span>
+        </span>
+        <span class="returning__chevron" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
+        </span>
+      </button>
+      <button class="returning__close" id="returning-close" aria-label="Tancar">✕</button>
+      <div class="returning__panel" id="returning-panel">
+        <div class="returning__actions" id="returning-actions"></div>
+      </div>
+    </div>
+
+    <!-- Estats -->
+    <div class="state state--splash" id="loading">
+      <div class="load-shot" aria-hidden="true">
+        <svg viewBox="0 0 96 72" fill="none" style="overflow:visible">
+          <!-- Mànec recte en diagonal, taló en S suau, blade lleugerament alçat al toe -->
+          <g class="load-shot__stick">
+            <path d="M76,8 C59,25 38,48 26,58 S10,64 8,56" stroke-width="2.8" stroke-linecap="round" fill="none"/>
+          </g>
+          <!-- Pilota de roller hockey -->
+          <circle cx="4" cy="58" r="5.5" class="load-shot__ball"/>
+        </svg>
+      </div>
+      <p class="load-camp" data-camp-name>Campus Hoquei Riudebitlles</p>
+      <p class="load-hint" id="load-hint">🥅 Col·locant les porteries .</p>
+    </div>
+    <div class="state state--error" id="load-error" hidden>
+      <p class="state__title">No s'ha pogut carregar el formulari</p>
+      <p class="state__hint" id="load-error-hint">Comprova la connexió i torna-ho a provar.</p>
+      <button class="btn btn--ghost" id="retry">Tornar a provar</button>
+    </div>
+    <div class="state state--no-forms" id="closed" hidden>
+      <!-- Pissarra tàctica de l'entrenador -->
+      <div class="nf-board-wrap" aria-hidden="true">
+        <svg class="nf-board" viewBox="0 0 520 344" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Tauler (clipboard) -->
+          <rect class="nf-board__base" x="10" y="30" width="500" height="304" rx="20"/>
+          <rect class="nf-board__paper" x="26" y="46" width="468" height="272" rx="12"/>
+          <!-- Clip metàl·lic -->
+          <rect class="nf-board__cliparm" x="244" y="8" width="32" height="34" rx="8"/>
+          <rect class="nf-board__clip" x="218" y="22" width="84" height="30" rx="10"/>
+          <circle class="nf-board__cliphole" cx="260" cy="37" r="5"/>
+
+          <!-- Marques de mitja pista -->
+          <g class="nf-court">
+            <rect x="46" y="66" width="428" height="232" rx="22"/>
+            <path d="M46 124 A58 58 0 0 1 46 240"/>
+            <path d="M474 132 A50 50 0 0 0 474 232"/>
+          </g>
+          <rect class="nf-goal" x="474" y="164" width="16" height="36" rx="3"/>
+
+          <!-- El nostre equip (O) -->
+          <g class="nf-team-o">
+            <circle cx="140" cy="222" r="13"/>
+            <circle cx="205" cy="105" r="13"/>
+            <circle cx="290" cy="255" r="13"/>
+          </g>
+          <!-- Rivals (X) -->
+          <g class="nf-team-x">
+            <path class="nf-x nf-x--1" d="M318 128 l22 22 M340 128 l-22 22"/>
+            <path class="nf-x nf-x--2" d="M378 205 l22 22 M400 205 l-22 22"/>
+          </g>
+
+          <!-- Jugada: fletxa que es dibuixa -->
+          <path class="nf-play" pathLength="1" d="M152 214 C 195 138, 262 120, 322 178 C 358 213, 408 206, 450 172"/>
+          <path class="nf-play-head" d="M451 172 l-14 -1 m14 1 l-9 11"/>
+
+          <!-- Pilota (hoquei patins!) -->
+          <circle class="nf-playball" r="7"/>
+
+          <!-- Flaix de gol -->
+          <circle class="nf-goalflash" cx="468" cy="182" r="15"/>
+        </svg>
+      </div>
+      <!-- Text -->
+      <p class="nf-badge"><span class="nf-badge__dot"></span>Cap formulari disponible ara mateix</p>
+      <h2 class="nf-title" id="closed-title">Estem preparant la propera jugada</h2>
+      <p class="nf-hint" id="closed-text">Les inscripcions estan tancades, però l'equip ja treballa en el proper campus. Torna aviat per descobrir-ne tots els detalls.</p>
+    </div>
+
+    <!-- Formulari -->
+    <form class="form" id="form" hidden novalidate>
+      <!-- Anti-spam: camp invisible que cap persona real no omple (els bots automàtics sí) -->
+      <div class="hp-field" aria-hidden="true">
+        <label>No omplis aquest camp<input type="text" id="hp-extra" name="camp_extra" tabindex="-1" autocomplete="off" /></label>
+      </div>
+      <div class="form-progress" id="form-progress" hidden>
+        <div class="form-progress__track">
+          <div class="form-progress__bar" id="form-progress-bar"></div>
+        </div>
+        <span class="form-progress__label" id="form-progress-label"></span>
+      </div>
+      <div id="form-sections"></div>
+
+      <!-- aria-live: el lector de pantalla anuncia els canvis d'import -->
+      <div id="price-total-card" aria-live="polite"></div>
+
+      <div class="consent">
+        <label class="check">
+          <input type="checkbox" id="consent" required />
+          <span class="check__box" aria-hidden="true"></span>
+          <span class="check__label" id="consent-text">
+            He llegit i accepto la política de protecció de dades.
+          </span>
+        </label>
+      </div>
+
+      <!-- Signatura obligatòria: valida la inscripció. Es dibuixa i s'envia com a imatge. -->
+      <div class="signature" id="signature-field">
+        <label class="signature__label" id="signature-label">Signatura <span class="field__req">*</span></label>
+        <p class="signature__help" id="signature-help">Signa amb el dit (mòbil) o el ratolí per validar la inscripció.</p>
+        <div class="signature__pad" id="signature-pad">
+          <canvas id="signature-canvas"></canvas>
+          <span class="signature__placeholder" id="signature-placeholder" aria-hidden="true">Signa aquí</span>
+          <button type="button" class="signature__clear" id="signature-clear" hidden>Esborrar</button>
+        </div>
+        <p class="field__error" id="signature-error">Cal signar per validar la inscripció.</p>
+      </div>
+
+      <div class="submit-row">
+        <button type="submit" class="btn btn--primary" id="submit-btn">
+          <span class="btn__label" data-submit-text>Enviar inscripció</span>
+          <span class="btn__spinner" aria-hidden="true"></span>
+        </button>
+        <p class="submit-row__note" id="submit-note" aria-live="polite" role="alert"></p>
+      </div>
+    </form>
+
+    <!-- Pantalla d'èxit -->
+    <section class="done" id="done" hidden>
+      <div class="done__mark" aria-hidden="true">✓</div>
+      <h2 class="done__title" id="done-title">Inscripció enviada</h2>
+      <p class="done__text" id="done-text"></p>
+      <p class="done__ref" id="done-ref" hidden></p>
+      <div class="done__summary" id="done-summary"></div>
+      <div class="done__actions">
+        <button class="btn btn--ghost" id="another">Inscriure un altre jugador/a</button>
+        <button class="btn btn--ghost" id="print-btn" type="button">Imprimir comprovant</button>
+      </div>
+    </section>
+  </main>
+
+  <script type="application/json" id="dades">{{DADES}}</script>
+  <script type="module" src="/formulari.js"></script>
+</body>
+</html>

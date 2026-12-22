@@ -1,0 +1,2461 @@
+@font-face { font-family: "Anton"; src: url(/fonts/anton.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: "Hanken Grotesk"; src: url(/fonts/hanken.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+/* ============================================================
+   Casal d'hoquei — inscripcions
+   Tema: pista de parquet + línies blaves, tonalitats blaves
+   Display: Anton  ·  Body: Hanken Grotesk
+   ============================================================ */
+
+:root {
+  /* Blaus */
+  --blue:      #1F5AE0;   /* accent principal / botons */
+  --blue-deep: #1543A0;   /* hover */
+  --navy:      #0E2A63;   /* text fosc / capçalera */
+  --rink-line: #4F8EFF;   /* línies de la pista */
+  --blue-soft: #E5EDFC;   /* fons blau molt clar */
+
+  /* Fusta / parquet (només a l'hero) */
+  --wood-1: #D9B383;
+  --wood-2: #C99A63;
+  --wood-3: #B07E43;
+
+  /* Neutres frescos */
+  --paper:    #EEF3FB;   /* fons de pàgina */
+  --card:     #FFFFFF;
+  --ink:      #16233D;   /* text */
+  --ink-soft: #5A6B86;   /* text suau */
+  --line-ink: #D6DEEC;   /* filets */
+  --danger:   #C0392B;
+
+  --radius:    14px;
+  --radius-sm: 10px;
+  --maxw:      720px;
+  --shadow:    0 1px 2px rgba(14,42,99,.05), 0 12px 24px -14px rgba(14,42,99,.22);
+  --fs-display: clamp(2.4rem, 7vw, 4rem);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: "Hanken Grotesk", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+.wrap { max-width: var(--maxw); margin-inline: auto; padding-inline: 20px; }
+
+/* ---------- Capçalera ---------- */
+.topbar {
+  background: var(--card);
+  border-bottom: 1px solid var(--line-ink);
+  box-shadow: 0 1px 0 rgba(14,42,99,.04);
+  position: sticky; top: 0; z-index: 50;
+}
+.topbar__inner { display: flex; align-items: center; gap: 13px; padding-block: 12px; }
+.emblem {
+  width: 42px; height: 42px; flex: 0 0 auto; border-radius: 10px;
+  overflow: hidden; box-shadow: 0 4px 12px rgba(31,90,224,.28);
+}
+.emblem img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.topbar__titles { display: flex; flex-direction: column; line-height: 1.1; min-width: 0; }
+.topbar__camp {
+  font-family: "Anton", sans-serif; text-transform: uppercase;
+  letter-spacing: .03em; font-size: .98rem; color: var(--navy);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.topbar__club { font-size: .76rem; color: var(--ink-soft); }
+/* Xip de resum del wizard mòbil (jugadors + total), sempre al topbar: fons blau
+   suau sense vora, text navy, icona de persones plena i el total en pastilla
+   blava (reutilitza .wc__people i .wc__price). Obre el desglossament per sota. */
+.topbar__price {
+  margin-left: auto;
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 13px; border-radius: 999px;
+  background: var(--blue-soft); border: none;
+  font-family: inherit; font-size: .82rem; font-weight: 700; color: var(--navy);
+  cursor: pointer; white-space: nowrap; -webkit-tap-highlight-color: transparent;
+  transition: background .15s;
+  animation: rise .25s ease both;
+}
+.topbar__price:active { background: #d0dcf8; }
+.topbar__price[hidden] { display: none; }
+#topbar-price-count { min-width: 8px; text-align: center; }
+/* Fletxa cap avall (el popup es desplega per sota); girada quan és obert */
+.topbar__price.is-open .wc__chevron { transform: rotate(180deg); }
+
+/* ---------- Hero (antracita modern) ---------- */
+.hero {
+  position: relative; overflow: hidden; color: #fff;
+  background: #0a0f1a;
+  background-image: linear-gradient(135deg, #080c14 0%, #0f1623 55%, #0d1930 100%);
+  transition: background-color .5s ease, background-image .5s ease, opacity .4s ease;
+  --season-accent: var(--blue);   /* color d'accent de l'estació (pill seleccionada) */
+}
+/* Ocult fins que el JS aplica el tema: evita el flash de color */
+.hero--init { opacity: 0; }
+.hero::before {
+  content: ""; position: absolute; inset: 0; z-index: 1;
+  background: radial-gradient(ellipse 55% 90% at 10% 50%, rgba(31,90,224,.15) 0%, transparent 70%);
+  transition: background .5s ease;
+  animation: hero-glow-pulse 5s ease-in-out infinite;
+}
+.hero::after {
+  content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(ellipse 50% 65% at 88% 65%, rgba(31,90,224,.03) 0%, transparent 65%);
+  animation: hero-drift 8s ease-in-out infinite alternate;
+}
+/* Temes estacionals */
+.hero.season-estiu {
+  background: #0A0900;
+  background-image: linear-gradient(135deg, #080700 0%, #151000 55%, #0D0A00 100%);
+  --rink-line: rgba(255,230,0,.6);
+  --season-accent: #C28A00;
+}
+.hero.season-estiu::before {
+  background: radial-gradient(ellipse 55% 90% at 10% 50%, rgba(255,230,0,.22) 0%, transparent 70%);
+}
+.hero.season-estiu::after {
+  background: radial-gradient(ellipse 50% 65% at 88% 65%, rgba(255,230,0,.04) 0%, transparent 65%);
+}
+.hero.season-primavera {
+  background: #041008;
+  background-image: linear-gradient(135deg, #030D06 0%, #071A0C 55%, #051209 100%);
+  --rink-line: rgba(34,197,94,.5);
+  --season-accent: #15A349;
+}
+.hero.season-primavera::before {
+  background: radial-gradient(ellipse 55% 90% at 10% 50%, rgba(34,197,94,.15) 0%, transparent 70%);
+}
+.hero.season-primavera::after {
+  background: radial-gradient(ellipse 50% 65% at 88% 65%, rgba(34,197,94,.03) 0%, transparent 65%);
+}
+.hero.season-tardor {
+  background: #100700;
+  background-image: linear-gradient(135deg, #0D0500 0%, #1C0D00 55%, #150900 100%);
+  --rink-line: rgba(217,119,6,.5);
+  --season-accent: #D97706;
+}
+.hero.season-tardor::before {
+  background: radial-gradient(ellipse 55% 90% at 10% 50%, rgba(217,119,6,.18) 0%, transparent 70%);
+}
+.hero.season-tardor::after {
+  background: radial-gradient(ellipse 50% 65% at 88% 65%, rgba(217,119,6,.04) 0%, transparent 65%);
+}
+.hero.season-hivern {
+  --season-accent: var(--blue);   /* hivern: blau del tema */
+}
+/* El hero acaba com un "full" arrodonit sobre el formulari: suavitza el tall
+   entre el bloc fosc i el fons clar (a totes les mides, ara que el mòbil
+   comparteix el fons fosc del PC). */
+.hero {
+  border-radius: 0 0 28px 28px;
+  box-shadow: 0 20px 44px -30px rgba(8, 12, 20, .6);
+}
+/* Hero content transition (fade en canviar de formulari) */
+.hero__inner {
+  position: relative; z-index: 2; padding-block: 54px 62px;
+  transition: opacity .22s ease, transform .22s ease;
+}
+.hero__inner.is-fading { opacity: 0; transform: translateY(8px); }
+.hero.has-slider .hero__inner { padding-bottom: 78px; }
+/* Pills de navegació del hero slider */
+.hero-nav {
+  position: absolute; bottom: 0; left: 0; right: 0; z-index: 10;
+  padding: 0 20px 20px;
+  display: flex; align-items: center; justify-content: center; gap: 8px;
+  flex-wrap: wrap;
+}
+.hero-pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 7px 16px; border-radius: 999px;
+  border: 1.5px solid rgba(255,255,255,.3);
+  background: rgba(255,255,255,.08);
+  color: rgba(255,255,255,.7);
+  font-family: "Hanken Grotesk", sans-serif; font-size: .8rem; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+  backdrop-filter: blur(10px);
+  transition: background .2s, color .2s, border-color .2s, transform .15s;
+}
+.hero-pill__icon { font-size: .95em; }
+.hero-pill.is-active {
+  background: var(--season-accent); color: #fff;
+  border-color: var(--season-accent);
+}
+@media (hover: hover) {
+  .hero-pill:hover:not(.is-active) {
+    background: rgba(255,255,255,.18); color: #fff; border-color: rgba(255,255,255,.55);
+    transform: translateY(-1px);
+  }
+}
+.eyebrow {
+  font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .14em;
+  font-size: 1.05rem; color: var(--rink-line); margin: 0 0 14px;
+}
+.hero__title {
+  font-family: "Anton", sans-serif; font-weight: 400; font-size: var(--fs-display);
+  line-height: .98; letter-spacing: .005em; text-transform: uppercase;
+  margin: 0 0 16px; max-width: 13ch;
+  /* Un salt de línia (Alt+Retorn) al hero_titulo del full es respecta tal qual */
+  white-space: pre-line;
+}
+.hero__lead { font-size: 1.08rem; max-width: 46ch; color: rgba(255,255,255,.85); margin: 0; }
+
+/* ---- Fitxa de convocatòria: barra de dades sota el lead ---- */
+.hero-facts { margin-top: 28px; }
+.hero-facts[hidden] { display: none; }
+/* A PC els xips formen UNA sola fitxa blanca amb separadors fins: destaca del
+   hero fosc i fa de pont amb les targetes blanques del formulari de sota.
+   Colors fixos (no variables de tema): el hero de PC sempre és fosc. */
+.hero-facts__track {
+  display: inline-flex; flex-wrap: wrap;
+  max-width: 100%;
+  background: rgba(255,255,255,.96);
+  border-radius: 16px;
+  box-shadow: 0 14px 36px -16px rgba(0,0,0,.55), 0 2px 8px rgba(0,0,0,.25);
+  animation: rise .6s .55s ease both;   /* entra com un sol bloc, després del lead */
+}
+.hero-fact {
+  position: relative;
+  display: inline-flex; align-items: center; gap: 10px;
+  max-width: 100%;
+  padding: 10px 20px 10px 12px;
+}
+/* Separador fi entre dades, com una fitxa d'estadístiques */
+.hero-fact:not(:first-child)::before {
+  content: "";
+  position: absolute; left: 0; top: 50%;
+  transform: translateY(-50%);
+  width: 1px; height: 55%;
+  background: rgba(14,42,99,.14);
+}
+.hero-fact__icon {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 32px; height: 32px; border-radius: 10px;
+  background: rgba(31,90,224,.1);
+  background: color-mix(in srgb, var(--season-accent, #1F5AE0) 13%, transparent);
+  color: var(--season-accent, #1F5AE0);
+}
+.hero-fact__body { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
+.hero-fact__label {
+  font-size: .62rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  color: #5A6B86;
+}
+.hero-fact__value {
+  font-size: .92rem; font-weight: 700; color: #0E2A63;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* Al mòbil: res de caixes — les dades van com una fitxa editorial de text
+   (icona + valor) en DUES línies estables sobre el fons fosc del hero: les
+   dades curtes a dalt i el lloc sempre a la seva pròpia línia. */
+@media (max-width: 520px) {
+  .hero-facts { margin-top: 16px; }
+  .hero-facts__track {
+    display: flex; flex-wrap: wrap; gap: 8px 18px;
+    width: 100%;
+    background: none; border: none; border-radius: 0; box-shadow: none;
+  }
+  .hero-fact { padding: 0; gap: 6px; align-items: center; }
+  .hero-fact:not(:first-child)::before { content: none; }   /* sense separadors */
+  /* El lloc (últim xip, valor llarg) sempre en línia pròpia: composició estable */
+  .hero-fact:last-child { flex-basis: 100%; }
+  .hero-fact__icon {
+    width: 15px; height: 15px; border-radius: 0;
+    background: none; color: var(--rink-line);   /* accent de l'estació, com l'eyebrow */
+  }
+  .hero-fact__icon svg { width: 14px; height: 14px; }
+  .hero-fact__label { display: none; }
+  .hero-fact__value {
+    font-size: .85rem; font-weight: 600; color: rgba(255,255,255,.92);
+    white-space: normal; line-height: 1.35;
+  }
+}
+
+/* línies de la pista (blaves sobre el parquet de la dreta) */
+.rink { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+.rink__perim {
+  position: absolute; top: 50%; right: -90px; transform: translateY(-50%);
+  width: 480px; height: 310px; border: 2px solid var(--rink-line);
+  border-radius: 45px; opacity: .35;
+}
+.rink__mid {
+  position: absolute; top: 50%; right: 70px; transform: translateY(-50%);
+  width: 2px; height: 306px; background: var(--rink-line); opacity: .35;
+}
+.rink__circle {
+  position: absolute; top: 50%; right: 70px; transform: translate(50%, -50%);
+  width: 100px; height: 100px; border: 2px solid var(--rink-line); border-radius: 50%; opacity: .35;
+}
+.rink__spot {
+  position: absolute; top: 50%; right: 70px; transform: translate(50%, -50%);
+  width: 6px; height: 6px; background: var(--rink-line); border-radius: 50%; opacity: .5;
+}
+.rink__d {
+  position: absolute; top: 50%; right: -90px; transform: translateY(-50%);
+  width: 64px; height: 168px; border: 2px solid var(--rink-line);
+  border-right: none; border-radius: 80px 0 0 80px; opacity: .3;
+}
+/* Porteria: forma de D, meitat de mida, espai de 20px des de la paret */
+.rink__goal {
+  position: absolute; top: 50%; right: 344px; transform: translateY(-50%);
+  width: 26px; height: 55px;
+  border: 2px solid var(--rink-line);
+  border-right: none; border-radius: 36px 0 0 36px;
+  opacity: .55;
+}
+/* Àrea: rectangle més petit, costat esquerre toca la D */
+.rink__crease {
+  position: absolute; top: 50%; right: 279px; transform: translateY(-50%);
+  width: 65px; height: 130px;
+  border: 2px solid var(--rink-line); opacity: .38;
+}
+/* Punt de falta directa */
+.rink__crease-spot {
+  position: absolute; top: 50%; right: 235px; transform: translate(50%, -50%);
+  width: 8px; height: 8px;
+  background: var(--rink-line); border-radius: 50%; opacity: .5;
+}
+/* Punt de penal: a la línia de l'àrea, com el punt de centre */
+.rink__penalty-spot {
+  position: absolute; top: 50%; right: 279px; transform: translate(50%, -50%);
+  width: 6px; height: 6px;
+  background: var(--rink-line); border-radius: 50%; opacity: .5;
+}
+
+/* ---------- Main ---------- */
+.main { padding-block: 28px 64px; }
+
+/* ---------- Barra de retorn ---------- */
+/* En previsualització (dins del panell d'administració) amaguem elements que
+   només tenen sentit per a l'usuari final, perquè la vista quedi neta. */
+html.is-preview .returning,
+html.is-preview .send-error { display: none !important; }
+
+.returning {
+  position: relative;
+  display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px;
+  background: linear-gradient(135deg, rgba(31,90,224,.11) 0%, rgba(31,90,224,.03) 52%, var(--card) 100%);
+  border: 1px solid rgba(31,90,224,.18);
+  border-radius: 18px;
+  padding: 6px 8px 6px 12px; margin-bottom: 24px;
+  box-shadow: 0 14px 28px -18px rgba(14,42,99,.32);
+}
+.returning__toggle {
+  display: flex; align-items: center; gap: 13px; width: 100%; min-width: 0;
+  background: none; border: 0; margin: 0; padding: 8px 4px;
+  font: inherit; color: inherit; text-align: left; cursor: pointer;
+}
+.returning__icon {
+  width: 42px; height: 42px; flex: 0 0 auto; border-radius: 50%;
+  display: grid; place-items: center; color: #fff;
+  background: linear-gradient(140deg, var(--blue) 0%, var(--blue-deep) 100%);
+  box-shadow: 0 5px 14px rgba(31,90,224,.34);
+}
+.returning__head { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.returning__title { font-weight: 800; margin: 0; font-size: 1rem; line-height: 1.2; color: var(--navy); letter-spacing: -.01em; }
+.returning__hint {
+  margin: 2px 0 0; color: var(--ink-soft); font-size: .84rem; font-weight: 500;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.returning__chevron {
+  flex: 0 0 auto; display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 50%;
+  color: var(--blue); background: rgba(255,255,255,.72);
+  transition: transform .25s ease, background .15s ease;
+}
+@media (hover: hover) {
+  .returning__toggle:hover .returning__chevron { background: #fff; color: var(--blue-deep); }
+}
+.returning[data-open] .returning__chevron { transform: rotate(180deg); }
+.returning__panel { grid-column: 1 / -1; display: none; padding: 4px 6px 8px; }
+.returning[data-open] .returning__panel { display: block; }
+.returning__actions { display: grid; gap: 14px; }
+.returning-family {
+  display: grid; gap: 10px; padding-top: 12px;
+  border-top: 1px solid rgba(31,90,224,.14);
+}
+.returning-family:first-child { padding-top: 4px; border-top: none; }
+.returning-family__title {
+  margin: 0; font-size: .74rem; font-weight: 700;
+  letter-spacing: .06em; text-transform: uppercase; color: var(--blue);
+}
+.returning-family__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid rgba(31,90,224,.18); background: var(--card); border-radius: 999px;
+  padding: 6px 14px 6px 7px; cursor: pointer; font-family: inherit; font-size: .9rem;
+  font-weight: 600; color: var(--navy);
+  box-shadow: 0 1px 2px rgba(14,42,99,.05);
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .12s;
+}
+@media (hover: hover) {
+  .chip:hover { border-color: var(--blue); background: var(--blue-soft); box-shadow: 0 5px 14px rgba(31,90,224,.16); transform: translateY(-1px); }
+}
+.chip:active { transform: translateY(0); }
+/* Avatar amb la inicial dins el chip (lliga amb el popup de fills del wizard) */
+.chip__avatar {
+  width: 24px; height: 24px; border-radius: 50%; flex: 0 0 auto;
+  display: grid; place-items: center; font-size: .72rem; font-weight: 800;
+  background: var(--blue-soft); color: var(--blue);
+}
+.chip--with-delete { padding-right: 8px; }
+.chip__del {
+  display: inline-grid; place-items: center;
+  width: 20px; height: 20px; border-radius: 50%; flex: 0 0 auto;
+  background: rgba(14,42,99,.08); color: var(--ink-soft);
+  font-size: .82rem; line-height: 1; cursor: pointer; transition: background .15s, color .15s;
+}
+@media (hover: hover) {
+  .chip--with-delete:hover .chip__del { background: rgba(192,57,43,.15); color: var(--danger); }
+}
+.chip__del:hover { background: var(--danger) !important; color: #fff !important; }
+/* Chip "tots els fills": acció primària, plena */
+.chip--all {
+  background: linear-gradient(140deg, var(--blue) 0%, var(--blue-deep) 100%);
+  border-color: transparent; color: #fff; padding-left: 14px;
+  box-shadow: 0 3px 11px rgba(31,90,224,.3);
+}
+@media (hover: hover) {
+  .chip--all:hover { box-shadow: 0 7px 18px rgba(31,90,224,.4); transform: translateY(-1px); }
+}
+.returning__close {
+  align-self: start; justify-self: end;
+  display: inline-grid; place-items: center;
+  width: 28px; height: 28px; flex: 0 0 auto;
+  background: rgba(255,255,255,.6); border: 1px solid rgba(31,90,224,.14);
+  border-radius: 999px; cursor: pointer; color: var(--ink-soft);
+  font-size: .9rem; padding: 0; line-height: 1;
+  transition: border-color .15s, color .15s, background .15s;
+}
+@media (hover: hover) {
+  .returning__close:hover { border-color: var(--blue); color: var(--blue); background: #fff; }
+}
+.returning__close:focus-visible {
+  outline: 3px solid rgba(31,90,224,.22); outline-offset: 2px;
+}
+
+/* ---------- Estats ---------- */
+.state { text-align: center; padding: 56px 20px; color: var(--ink-soft); }
+#loading.state { padding: 0; }
+.state__title { font-weight: 700; color: var(--ink); margin: 0 0 6px; }
+.state__hint { margin: 0 0 16px; }
+.closed__mark { font-size: 2rem; margin-bottom: 12px; }
+
+/* ================================================================
+   Pantalla sense formularis — pissarra tàctica de l'entrenador
+   ================================================================ */
+
+.page--no-forms {
+  background: #0a0f1a;
+  background-image: linear-gradient(135deg, #080c14 0%, #0f1623 55%, #0d1930 100%);
+  background-attachment: fixed;
+}
+.page--no-forms .hero { display: none; }
+.page--no-forms .main {
+  max-width: 100%;
+  padding-inline: 0;
+  margin-inline: 0;
+  padding-block: 0;
+}
+.page--no-forms .state--no-forms {
+  min-height: calc(100vh - 65px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 48px 24px 72px;
+  text-align: center;
+  position: relative;
+  overflow: hidden;
+}
+.page--no-forms .state--no-forms::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse 75% 55% at 50% 40%, rgba(31,90,224,.18) 0%, transparent 65%);
+  pointer-events: none;
+}
+
+/* ---- Clipboard de l'entrenador ---- */
+.nf-board-wrap {
+  width: min(430px, 86vw);
+  margin: 0 auto 52px;
+  flex-shrink: 0;
+  animation: nf-enter .9s cubic-bezier(.2,.9,.3,1) both, nf-float 7s 1s ease-in-out infinite;
+}
+.nf-board {
+  display: block; width: 100%; height: auto;
+  transform: rotate(-2.5deg);
+  filter: drop-shadow(0 24px 40px rgba(0,0,0,.55)) drop-shadow(0 6px 14px rgba(0,0,0,.4));
+}
+.nf-board__base { fill: #10264F; stroke: rgba(122,162,255,.28); stroke-width: 1.5; }
+.nf-board__paper { fill: #F8FBFF; }
+.nf-board__cliparm { fill: #7E8CA6; }
+.nf-board__clip { fill: #BCC7DA; stroke: #94A1B8; stroke-width: 1.5; }
+.nf-board__cliphole { fill: #0f1623; opacity: .55; }
+
+/* Marques de mitja pista, estil retolador */
+.nf-court { stroke: rgba(31,90,224,.3); stroke-width: 2.5; fill: none; }
+.nf-goal { stroke: rgba(210,53,47,.65); stroke-width: 3; fill: rgba(210,53,47,.10); }
+
+/* Equips: O nostres (blau), X rivals (vermell) */
+.nf-team-o circle { stroke: #1F5AE0; stroke-width: 3.5; fill: rgba(31,90,224,.08); }
+.nf-x {
+  stroke: #D2352F; stroke-width: 3.5; stroke-linecap: round;
+  transform-box: fill-box; transform-origin: center;
+}
+.nf-x--1 { animation: nf-shake 7s linear infinite; }
+
+/* Fletxa de la jugada: es dibuixa sola en bucle */
+.nf-play {
+  stroke: #1F5AE0; stroke-width: 3.5; stroke-linecap: round; fill: none;
+  stroke-dasharray: 1; stroke-dashoffset: 1;
+  animation: nf-draw 7s linear infinite;
+}
+.nf-play-head {
+  stroke: #1F5AE0; stroke-width: 3.5; stroke-linecap: round;
+  opacity: 0;
+  animation: nf-head 7s linear infinite;
+}
+
+/* Pilota negra que segueix la jugada */
+.nf-playball {
+  fill: #111;
+  stroke: rgba(255,255,255,.25); stroke-width: 1.5;
+  offset-path: path("M152 214 C 195 138, 262 120, 322 178 C 358 213, 408 206, 450 172");
+  offset-distance: 0%;
+  animation: nf-run 7s cubic-bezier(.5,0,.4,1) infinite;
+}
+.nf-goalflash {
+  fill: rgba(31,90,224,.4); opacity: 0;
+  transform-box: fill-box; transform-origin: center;
+  animation: nf-flash 7s linear infinite;
+}
+
+@keyframes nf-draw {
+  0%        { stroke-dashoffset: 1; opacity: 1; }
+  8%        { stroke-dashoffset: 1; }
+  38%       { stroke-dashoffset: 0; }
+  82%       { stroke-dashoffset: 0; opacity: 1; }
+  92%, 100% { stroke-dashoffset: 0; opacity: 0; }
+}
+@keyframes nf-head {
+  0%, 36%   { opacity: 0; }
+  42%, 82%  { opacity: 1; }
+  92%, 100% { opacity: 0; }
+}
+@keyframes nf-run {
+  0%, 40%  { offset-distance: 0%; opacity: 1; }
+  62%      { offset-distance: 100%; }
+  82%      { offset-distance: 100%; opacity: 1; }
+  88%      { offset-distance: 100%; opacity: 0; }
+  100%     { offset-distance: 0%; opacity: 0; }
+}
+@keyframes nf-flash {
+  0%, 60%   { opacity: 0; transform: scale(.4); }
+  66%       { opacity: .9; transform: scale(1); }
+  78%, 100% { opacity: 0; transform: scale(1.5); }
+}
+@keyframes nf-shake {
+  0%, 44%, 56%, 100% { transform: rotate(0); }
+  47% { transform: rotate(-9deg); }
+  50% { transform: rotate(7deg); }
+  53% { transform: rotate(-4deg); }
+}
+@keyframes nf-float {
+  0%, 100% { transform: translateY(0); }
+  50%      { transform: translateY(-8px); }
+}
+@keyframes nf-enter {
+  from { opacity: 0; transform: translateY(22px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---- Tipografia ---- */
+.nf-badge {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 8px 16px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.14);
+  background: rgba(255,255,255,.05);
+  font-size: .78rem; font-weight: 700;
+  letter-spacing: .08em; text-transform: uppercase;
+  color: rgba(255,255,255,.72);
+  margin: 0 0 18px;
+  animation: nf-fadein .6s .18s ease both;
+}
+.nf-badge__dot {
+  width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto;
+  background: #FFB020;
+  animation: nf-pulse 2.2s ease-out infinite;
+}
+@keyframes nf-pulse {
+  0%        { box-shadow: 0 0 0 0 rgba(255,176,32,.55); }
+  70%, 100% { box-shadow: 0 0 0 9px rgba(255,176,32,0); }
+}
+.nf-title {
+  font-family: "Hanken Grotesk", system-ui, sans-serif;
+  font-weight: 800;
+  font-size: clamp(1.9rem, 5.5vw, 3.2rem);
+  letter-spacing: -.025em;
+  line-height: .97;
+  color: #fff;
+  margin: 0 0 16px;
+  animation: nf-fadein .7s .28s ease both;
+}
+.nf-hint {
+  font-family: "Hanken Grotesk", system-ui, sans-serif;
+  font-weight: 400;
+  font-size: clamp(.88rem, 1.9vw, 1rem);
+  color: rgba(255,255,255,.45);
+  max-width: 56ch;
+  margin: 0 auto;
+  line-height: 1.7;
+  animation: nf-fadein .6s .4s ease both;
+}
+@keyframes nf-fadein {
+  from { opacity: 0; transform: translateY(14px); }
+  to   { opacity: 1; transform: none; }
+}
+
+@media (max-width: 520px) {
+  .nf-board-wrap { width: min(350px, 88vw); margin-bottom: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nf-board-wrap, .nf-badge, .nf-badge__dot, .nf-title, .nf-hint,
+  .nf-play, .nf-play-head, .nf-playball, .nf-goalflash, .nf-x--1 {
+    animation: none !important;
+  }
+  .nf-board-wrap, .nf-badge, .nf-title, .nf-hint { opacity: 1 !important; }
+  /* Jugada dibuixada de forma estàtica, pilota a punt de gol */
+  .nf-play { stroke-dashoffset: 0; }
+  .nf-play-head { opacity: 1; }
+  .nf-playball { offset-distance: 100%; }
+  .nf-goalflash { opacity: 0; }
+}
+
+.spinner {
+  width: 30px; height: 30px; margin: 0 auto 14px;
+  border: 3px solid var(--line-ink); border-top-color: var(--blue);
+  border-radius: 50%; animation: spin .8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+/* Hero i topbar fora durant loading → només es veu la pantalla de càrrega */
+.page--loading .hero,
+.page--loading .topbar { display: none; }
+/* Pantalla d'èxit → amaguem l'hero i el bloc "ja t'hem vist" perquè només es vegi la confirmació */
+.page--done .hero,
+.page--done .returning { display: none; }
+/* Pantalla de càrrega inicial — ocupa tot l'espai disponible */
+#loading {
+  position: fixed; inset: 0; z-index: 49;
+  background: var(--paper);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 12px;
+}
+#loading[hidden] { display: none !important; }
+/* Animació de càrrega: estic d'hoquei patins xutant la pilota */
+.load-shot {
+  width: 96px; height: 78px;
+  margin: 0 auto 32px;
+  flex-shrink: 0;
+}
+.load-shot svg { display: block; width: 100%; height: 100%; }
+.load-shot__stick {
+  stroke: var(--navy);
+  transform-origin: 72px 6px;
+  animation: stick-swing 2s infinite;
+}
+@keyframes stick-swing {
+  0%, 14% {
+    transform: rotate(-10deg);
+    animation-timing-function: cubic-bezier(.12, 0, .05, 1);
+  }
+  30%  { transform: rotate(14deg); }
+  58%  { transform: rotate(14deg); }
+  100% { transform: rotate(-10deg); }
+}
+.load-shot__ball {
+  fill: var(--blue);
+  animation: ball-shoot 2s infinite;
+}
+@keyframes ball-shoot {
+  0%, 21% {
+    transform: translate(0, 0);
+    opacity: 1;
+    animation-timing-function: cubic-bezier(.05, .6, .3, 1);
+  }
+  62%    { transform: translate(-58px, 0); opacity: 0; }
+  62.1%  { transform: translate(0, 0);    opacity: 0; }
+  100%   { transform: translate(0, 0);    opacity: 1; }
+}
+.load-camp {
+  font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .05em;
+  font-size: 1.1rem; color: var(--navy); margin: 0 0 8px;
+}
+.load-hint { font-size: .84rem; color: var(--ink-soft); margin: 0; }
+
+/* ---- Skeleton de càrrega ---- */
+.form-skeleton { width: 100%; max-width: var(--maxw); margin-top: 36px; }
+.skeleton-card {
+  background: var(--card); border: 1px solid var(--line-ink);
+  border-radius: var(--radius); padding: 22px 20px;
+  margin-bottom: 18px; box-shadow: var(--shadow);
+}
+.skeleton-head { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.skeleton-field { margin-bottom: 14px; }
+.skeleton-field:last-child { margin-bottom: 0; }
+.skeleton-line {
+  display: block; background: var(--line-ink); border-radius: 999px;
+  animation: skeleton-shimmer 1.5s ease-in-out infinite;
+}
+.skeleton-num { width: 34px; height: 24px; border-radius: 7px; flex-shrink: 0; }
+.skeleton-title { height: 18px; width: 38%; }
+.skeleton-label { height: 11px; width: 32%; margin-bottom: 8px; }
+.skeleton-input { height: 44px; border-radius: var(--radius-sm); }
+@keyframes skeleton-shimmer {
+  0%, 100% { opacity: .75; }
+  50%       { opacity: .3; }
+}
+
+/* ---------- Seccions del formulari ---------- */
+.form { animation: rise .5s ease both; }
+/* Aparició amb l'scroll (PC sense wizard): .sec-reveal la posa el JS */
+.section.sec-reveal { opacity: 0; transform: translateY(18px); }
+.section.sec-reveal.sec-inview {
+  opacity: 1; transform: none;
+  transition: opacity .55s ease, transform .55s ease;
+}
+.section {
+  background: var(--card); border: 1px solid var(--line-ink); border-radius: var(--radius);
+  padding: 22px 20px; margin-bottom: 18px; box-shadow: var(--shadow);
+}
+.section__head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px; }
+.section__num {
+  font-family: "Anton", sans-serif; font-size: .9rem; color: var(--blue);
+  background: var(--blue-soft); border-radius: 7px; padding: 3px 9px; letter-spacing: .04em;
+}
+.section__title {
+  font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .04em;
+  font-size: 1.15rem; font-weight: 400; margin: 0; color: var(--navy);
+}
+
+.field { margin-bottom: 16px; }
+.field:last-child { margin-bottom: 0; }
+.field__label { display: block; font-weight: 600; font-size: .92rem; margin-bottom: 7px; }
+.field__req { color: var(--blue); }
+.field__help { font-size: .82rem; color: var(--ink-soft); margin: 6px 0 0; }
+.field__help--above { margin: 0 0 10px; }
+
+/* nota (text informatiu, sense input) */
+.note { background: var(--blue-soft); border-radius: var(--radius-sm); padding: 14px 16px; }
+.note__title { font-weight: 700; color: var(--navy); margin: 0 0 6px; font-size: .95rem; }
+.note__body { font-size: .88rem; color: var(--ink-soft); margin: 0; line-height: 1.5; }
+
+.input, .select, .textarea {
+  width: 100%; font-family: inherit; font-size: 1rem; color: var(--ink); background: #fff;
+  border: 1.5px solid var(--line-ink); border-radius: var(--radius-sm); padding: 12px 13px;
+  transition: border-color .15s, box-shadow .15s;
+}
+/* iOS dona als input[type=date] una caixa nativa més alta i amb padding propi.
+   Normalitzem l'aparença perquè tingui exactament les mateixes dimensions que la
+   resta de camps (mateix padding, alçada i amplada). */
+input[type="date"].input {
+  -webkit-appearance: none;
+  appearance: none;
+  min-width: 0; max-width: 100%;
+}
+input[type="date"].input::-webkit-date-and-time-value { text-align: left; }
+.textarea { resize: vertical; min-height: 92px; }
+/* Fletxa pròpia del select (la nativa canvia segons el navegador i desentona) */
+.select {
+  -webkit-appearance: none;
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%235A6B86' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  background-size: 15px;
+  padding-right: 40px;
+  cursor: pointer;
+}
+.input:focus, .select:focus, .textarea:focus {
+  outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px rgba(31,90,224,.16);
+}
+.field--invalid .input, .field--invalid .select, .field--invalid .textarea { border-color: var(--danger); }
+/* Micro-sacsejada en marcar-se invàlid: guia l'ull cap al camp amb error */
+.field--invalid { animation: field-shake .3s ease; }
+@keyframes field-shake {
+  20% { transform: translateX(-5px); }
+  40% { transform: translateX(4px); }
+  60% { transform: translateX(-3px); }
+  80% { transform: translateX(2px); }
+}
+.field__error { color: var(--danger); font-size: .82rem; margin: 6px 0 0; display: none; }
+.field__error::before { content: "⚠\FE0E"; margin-right: 5px; }
+.field--invalid .field__error { display: block; }
+/* Suggeriment de correcció d'email (typo de domini): no bloqueja, es pot aplicar amb un clic */
+.field__suggest { display: block; margin: 6px 0 0; padding: 0; background: none; border: 0; font: inherit; font-size: .82rem; font-weight: 700; color: var(--blue); cursor: pointer; text-align: left; }
+.field__suggest:hover { color: var(--blue-deep); text-decoration: underline; }
+
+/* opcions radio/checkbox */
+.choices { display: flex; flex-direction: column; gap: 8px; }
+.choices--inline { flex-direction: row; flex-wrap: wrap; }
+.choices--inline .choice { flex: 1; min-width: 110px; }
+.choice {
+  display: flex; align-items: center; gap: 11px; cursor: pointer;
+  border: 1.5px solid var(--line-ink); border-radius: var(--radius-sm);
+  padding: 11px 13px; background: #fff;
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .12s;
+}
+@media (hover: hover) {
+  .choice:hover {
+    border-color: var(--blue);
+    box-shadow: 0 4px 12px -7px rgba(31,90,224,.45);
+    transform: translateY(-1px);
+  }
+}
+.choice:active { transform: translateY(0); }
+.choice:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+.choice input { accent-color: var(--blue); width: 18px; height: 18px; }
+
+/* consentiment */
+.check { display: flex; gap: 11px; align-items: flex-start; cursor: pointer; }
+.check input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.check__box {
+  flex: 0 0 auto; width: 22px; height: 22px; border-radius: 6px;
+  border: 1.5px solid var(--line-ink); background: #fff; margin-top: 1px;
+  display: grid; place-items: center; transition: .15s;
+}
+.check input:checked + .check__box { background: var(--blue); border-color: var(--blue); }
+.check input:checked + .check__box::after { content: "✓"; color: #fff; font-size: .85rem; font-weight: 700; }
+.check input:focus-visible + .check__box { box-shadow: 0 0 0 3px rgba(31,90,224,.25); }
+.check__label { font-size: .9rem; color: var(--ink-soft); }
+.consent { padding: 4px 2px 22px; }
+/* Consentiment pendent en intentar enviar: ressalta la casella i l'etiqueta */
+.consent--invalid .check__box { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220,38,38,.18); }
+.consent--invalid .check__label { color: var(--danger); }
+
+/* ---------- Signatura (valida la inscripció) ---------- */
+.signature { padding: 4px 2px 22px; }
+.signature__label { display: block; font-size: 1.15rem; font-weight: 400; color: var(--navy); }
+.signature__help { font-size: .82rem; color: var(--ink-soft); margin: 6px 0 12px; }
+.signature__pad {
+  position: relative; width: 100%; height: 180px;
+  border: 1.5px dashed var(--line-ink); border-radius: var(--radius-sm);
+  background: #fff; overflow: hidden; touch-action: none;
+  /* Evita que en mantenir el dit s'activi la selecció de text / la lupa / el menú
+     contextual d'iOS mentre es signa. */
+  -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
+  -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent;
+}
+.signature__pad canvas {
+  display: block; width: 100%; height: 100%; cursor: crosshair; touch-action: none;
+  -webkit-user-select: none; -moz-user-select: none; -ms-user-select: none; user-select: none;
+  -webkit-touch-callout: none;
+}
+/* Text guia al centre; desapareix en començar a signar */
+.signature__placeholder {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--ink-soft); font-size: .95rem; font-weight: 600; pointer-events: none;
+  opacity: .55; letter-spacing: .02em;
+}
+.signature__pad.has-ink .signature__placeholder { display: none; }
+/* Línia base de signatura, estil paper */
+.signature__pad::before {
+  content: ""; position: absolute; left: 16px; right: 16px; bottom: 42px;
+  border-bottom: 1.5px solid var(--line-ink); pointer-events: none;
+}
+.signature__clear {
+  position: absolute; top: 10px; right: 10px; z-index: 2;
+  font: inherit; font-size: .8rem; font-weight: 700; color: var(--navy);
+  background: var(--paper); border: 1px solid var(--line-ink); border-radius: 999px;
+  padding: 5px 12px; cursor: pointer;
+}
+.signature__clear:hover { background: #fff; }
+.signature .field__error { margin-top: 8px; }
+.signature--invalid .field__error { display: block; }
+.signature--invalid .signature__pad { border-color: var(--danger); box-shadow: 0 0 0 3px rgba(220,38,38,.18); }
+
+/* ---------- Blocs de jugador/a (diversos fills) ---------- */
+.children { display: flex; flex-direction: column; gap: 16px; }
+.child-block {
+  border: 1.5px solid var(--line-ink); border-radius: var(--radius-sm);
+  padding: 16px 16px 4px; background: var(--paper); position: relative;
+  scroll-margin-top: 84px; /* deixa espai sota la barra fixa en fer scroll automàtic */
+}
+.child-block__head { display: flex; align-items: center; gap: 8px; margin-bottom: 14px; }
+.child-block__title { font-weight: 700; color: var(--navy); font-size: .98rem; }
+/* Resum visible quan el bloc és col·lapsat */
+.child-block__summary {
+  flex: 1; font-size: .85rem; color: var(--ink-soft); font-weight: 500;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  display: none; min-width: 0;
+}
+.child-block__chevron { display: none; flex-shrink: 0; stroke: var(--ink-soft); transition: transform .2s ease; pointer-events: none; }
+/* Expandit amb múltiples fills: chevron apunta avall com a hint de col·laps */
+.child-block--multiple .child-block__chevron { display: block; transform: rotate(90deg); }
+.child-block--multiple .child-block__head { cursor: pointer; }
+/* Estat col·lapsat (mòbil) */
+.child-block--collapsed {
+  padding-bottom: 16px;
+  cursor: pointer;
+}
+.child-block--collapsed .child-block__head { margin-bottom: 0; }
+.child-block--collapsed .child-block__summary { display: block; }
+/* Col·lapsat: amaga "Jugador/a X" i mostra el nom amb el mateix estil */
+.child-block--collapsed .child-block__title { display: none; }
+.child-block--collapsed .child-block__summary { font-size: .98rem; font-weight: 700; color: var(--navy); }
+/* Col·lapsat: chevron apunta a la dreta = "tap per expandir" */
+.child-block--multiple.child-block--collapsed .child-block__chevron { display: block; transform: rotate(0deg); }
+.child-block--collapsed > *:not(.child-block__head) { display: none !important; }
+/* Botó "Treure" un nen: pastilla en to vermell suau, seguint l'estil del formulari */
+.child-block__remove {
+  margin-left: auto; flex-shrink: 0;
+  display: inline-flex; align-items: center; gap: 5px;
+  background: rgba(192,57,43,.08);
+  border: 1px solid rgba(192,57,43,.22); border-radius: 999px; cursor: pointer;
+  color: var(--danger); font-size: .78rem; font-weight: 600;
+  padding: 5px 11px 5px 9px; line-height: 1; font-family: inherit;
+  transition: background .15s ease, border-color .15s ease, color .15s ease, transform .1s ease;
+}
+.child-block__remove-ic { flex-shrink: 0; }
+.child-block__remove:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
+.child-block__remove:active { transform: scale(.96); }
+/* La secció de setmanes (.child-weeks) es defineix com a panell més avall,
+   després de la taula de preus, i ara s'aplica a totes les mides (PC + mòbil). */
+/* ---------- Botó "Afegir un germà o germana" ----------
+   Targeta d'acció d'amplada completa amb vora discontínua: el mateix llenguatge
+   que la zona de fitxers, que al formulari vol dir "aquí s'hi pot afegir una
+   cosa". El "+" va en un token blau ple, com les icones de capçalera de secció.
+   Amb .btn.add-child guanyem a .btn--ghost. */
+.btn.add-child {
+  margin-top: 16px; width: 100%; justify-content: center;
+  gap: 10px; padding: 14px 18px; font-size: .95rem; font-weight: 700;
+  color: var(--blue);
+  background: color-mix(in srgb, var(--blue-soft) 45%, transparent);
+  border: 1.5px dashed var(--rink-line);
+  border-radius: var(--radius-sm);
+  transition: background .15s, border-color .15s, box-shadow .15s, transform .12s;
+}
+.add-child__icon {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 24px; height: 24px; border-radius: 8px;
+  background: var(--blue); color: #fff;
+  box-shadow: 0 4px 10px -4px rgba(31,90,224,.55);
+  transition: transform .25s ease;
+}
+.add-child__icon svg { width: 13px; height: 13px; }
+@media (hover: hover) {
+  .btn.add-child:hover {
+    background: var(--blue-soft);
+    border-color: var(--blue);
+    box-shadow: 0 8px 18px -11px rgba(31,90,224,.55);
+  }
+  .btn.add-child:hover .add-child__icon { transform: rotate(90deg); }
+}
+.btn.add-child:active { transform: scale(.99); }
+/* Bloquejat mentre el jugador/a anterior té camps obligatoris pendents. Continua
+   sent clicable: el clic marca i porta al primer camp que falta (millor que un
+   disabled mut). El to gris avisa que encara no toca. */
+.btn.add-child.is-blocked,
+.btn.add-child.is-blocked:hover {
+  color: var(--ink-soft);
+  background: transparent;
+  border-color: var(--line-ink);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.btn.add-child.is-blocked .add-child__icon,
+.btn.add-child.is-blocked:hover .add-child__icon {
+  background: var(--ink-soft); transform: none; box-shadow: none;
+}
+@media (prefers-color-scheme: dark) {
+  /* En fosc --blue s'aclareix: el "+" fosc hi contrasta millor (com .btn--primary) */
+  .add-child__icon { color: #0A1020; box-shadow: none; }
+}
+
+/* ============================================================
+   Secció de setmanes com a panell (PC + mòbil, idèntic)
+   ============================================================ */
+/* Les dades del nen són camps blancs del formulari; triar setmanes és una acció
+   diferent —una tria—, així que l'embolcallem en un panell tintat amb capçalera
+   pròpia perquè no es mimetitzi amb els camps i es llegeixi com un bloc a part. */
+.child-weeks {
+  margin-top: 22px;
+  padding: 15px 14px 16px;
+  background: linear-gradient(180deg, var(--blue-soft) 0%, rgba(31,90,224,.05) 100%);
+  border: 1px solid rgba(31,90,224,.18);
+  border-radius: var(--radius);
+  box-shadow: 0 9px 24px -15px rgba(31,90,224,.55);
+}
+.child-weeks__head { display: flex; align-items: center; gap: 11px; margin-bottom: 14px; }
+.child-weeks__icon {
+  display: grid; place-items: center; flex: 0 0 auto;
+  width: 34px; height: 34px; border-radius: 10px;
+  background: var(--blue); color: #fff;
+  box-shadow: 0 5px 12px -4px rgba(31,90,224,.6);
+}
+.child-weeks__titles { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.child-weeks__eyebrow {
+  display: block;
+  font-size: .67rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--blue);
+}
+.child-weeks__title {
+  font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .04em;
+  font-size: 1.04rem; line-height: 1.1; font-weight: 400; color: var(--navy);
+}
+/* ---------- Setmanes: targetes ----------
+   Una targeta prima per setmana: el nom en Anton —la mateixa veu tipogràfica
+   que el preu—, les dates a sota en to suau, el preu com a fitxa i la casella
+   rodona a la dreta. En triar-la s'omple de blau i el text passa a blanc. */
+.weeks { display: grid; gap: 8px; }
+.week {
+  position: relative; display: flex; align-items: center; gap: 13px;
+  border: 1.5px solid var(--line-ink); border-radius: var(--radius-sm);
+  padding: 10px 14px; background: var(--card); cursor: pointer;
+  box-shadow: 0 2px 7px -4px rgba(14,42,99,.14);
+  transition: border-color .18s, background .18s, transform .15s, box-shadow .2s;
+  -webkit-tap-highlight-color: transparent;
+}
+@media (hover: hover) {
+  .week:not(.is-full):not(.is-selected):hover {
+    border-color: var(--rink-line);
+    transform: translateY(-1px);
+    box-shadow: 0 8px 18px -9px rgba(31,90,224,.4);
+  }
+}
+.week:not(.is-full):active { transform: scale(.99); }
+.week input { position: absolute; opacity: 0; pointer-events: none; }
+.week__body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.week__label {
+  font-family: "Anton", sans-serif; font-weight: 400;
+  font-size: 1.02rem; letter-spacing: .03em; text-transform: uppercase;
+  color: var(--navy); transition: color .18s;
+}
+/* Dates: mateixa veu que l'eyebrow "Tria" de la capçalera del panell */
+.week__meta {
+  font-size: .67rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase;
+  color: var(--blue); transition: color .18s;
+}
+.week__places {
+  align-self: flex-start; margin-top: 4px;
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: .72rem; font-weight: 600; color: #157a4a;
+  background: rgba(34,160,90,.13); border-radius: 999px; padding: 1px 8px;
+  transition: background .18s, color .18s;
+}
+.week__places::before {
+  content: ""; flex: 0 0 auto; width: 5px; height: 5px; border-radius: 50%;
+  background: #22a05a; transition: background .18s;
+}
+/* Fitxa de preu: Anton en pastilla suau */
+.week__price {
+  flex: 0 0 auto; white-space: nowrap;
+  font-family: "Anton", sans-serif; font-weight: 400;
+  font-size: 1rem; letter-spacing: .02em; line-height: 1;
+  color: var(--navy);
+  background: rgba(31,90,224,.08); border-radius: 10px; padding: 6px 10px;
+  transition: background .18s, color .18s, box-shadow .18s;
+}
+.week__price[hidden] { display: none; }
+.week__check {
+  width: 22px; height: 22px; flex: 0 0 auto; border-radius: 50%;
+  border: 2px solid var(--line-ink); background: var(--card);
+  display: grid; place-items: center; color: #fff; font-size: .75rem;
+  transition: background .18s, border-color .18s, color .18s, transform .18s;
+}
+/* Estat triat: ompliment blau + text blanc */
+.week.is-selected {
+  border-color: var(--blue);
+  background: linear-gradient(135deg, var(--blue) 0%, var(--blue-deep) 100%);
+  box-shadow: 0 8px 20px -9px rgba(31,90,224,.55);
+}
+.week.is-selected .week__label  { color: #fff; }
+.week.is-selected .week__meta   { color: rgba(255,255,255,.82); }
+.week.is-selected .week__places { color: #fff; background: rgba(255,255,255,.2); }
+.week.is-selected .week__places::before { background: #fff; }
+.week.is-selected .week__price {
+  color: #fff; background: rgba(255,255,255,.16);
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35);
+}
+.week.is-selected .week__check {
+  background: #fff; border-color: #fff; color: var(--blue);
+  transform: scale(1.04);
+}
+.week.is-full { opacity: .55; cursor: not-allowed; }
+.week.is-full .week__check { visibility: hidden; }
+.week__tag {
+  flex: 0 0 auto; white-space: nowrap;
+  font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--danger); background: rgba(192,57,43,.1);
+  border-radius: 999px; padding: 4px 10px;
+}
+
+/* ---------- Fitxers ---------- */
+.filebox-wrap { display: grid; gap: 10px; }
+.filebox {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 140px;
+  border: 1.5px dashed var(--rink-line);
+  border-radius: calc(var(--radius-sm) + 2px);
+  background: linear-gradient(180deg, #fff 0%, #f7faff 100%);
+  padding: 22px 18px;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s, transform .15s;
+}
+.filebox:hover, .filebox.is-drag { border-color: var(--blue); background: var(--blue-soft); }
+.filebox:hover, .filebox:focus-within { box-shadow: 0 0 0 4px rgba(31,90,224,.12); transform: translateY(-1px); }
+.filebox input { display: none; }
+.filebox__icon {
+  width: 52px;
+  height: 52px;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  background: var(--blue-soft);
+  color: var(--blue);
+  font-size: 1.4rem;
+}
+.filebox__text { font-size: .98rem; font-weight: 700; margin: 6px 0 2px; color: var(--navy); }
+.filebox__hint { font-size: .8rem; color: var(--ink-soft); }
+.file-chips { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.file-chip { display: flex; align-items: center; gap: 10px; border: 1px solid var(--line-ink); border-radius: var(--radius-sm); padding: 9px 11px; background: var(--paper); font-size: .9rem; }
+.file-chip__thumb { width: 34px; height: 34px; flex: 0 0 auto; border-radius: 7px; object-fit: cover; background: var(--blue-soft); display: grid; place-items: center; font-size: .8rem; font-weight: 700; color: var(--blue); }
+.file-chip__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-chip__size { color: var(--ink-soft); font-size: .8rem; white-space: nowrap; }
+.file-chip__remove { background: none; border: none; cursor: pointer; color: var(--ink-soft); font-size: 1rem; padding: 2px 4px; line-height: 1; }
+.file-chip__remove:hover { color: var(--danger); }
+/* Estat de la pujada en segon pla de cada foto */
+.file-chip__status { flex: 0 0 auto; width: 18px; height: 18px; display: grid; place-items: center; }
+.file-chip__status.is-uploading {
+  border: 2px solid var(--blue-soft); border-top-color: var(--blue);
+  border-radius: 50%; animation: spin .7s linear infinite;
+}
+.file-chip__status.is-done {
+  border-radius: 50%; background: #22a05a; color: #fff;
+  font-size: .7rem; font-weight: 700;
+}
+
+/* ---------- Enviar ---------- */
+.submit-row { text-align: center; padding-top: 6px; }
+.btn {
+  font-family: inherit; font-weight: 700; font-size: 1rem; border-radius: 999px;
+  padding: 14px 30px; cursor: pointer; border: 1.5px solid transparent; transition: .15s;
+  display: inline-flex; align-items: center; gap: 10px;
+  touch-action: manipulation; /* elimina el retard de 300ms i el doble-tap-zoom en mòbil */
+}
+.btn--primary { background: var(--blue); color: #fff; box-shadow: 0 6px 20px rgba(31,90,224,.3); }
+.btn--primary:hover { background: var(--blue-deep); }
+.btn--primary:disabled { opacity: .65; cursor: default; box-shadow: none; }
+.btn--ghost { background: #fff; border-color: var(--line-ink); color: var(--ink); }
+.btn--ghost:hover { border-color: var(--blue); }
+.btn__spinner { display: none; width: 16px; height: 16px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%; animation: spin .7s linear infinite; }
+.btn.is-loading .btn__spinner { display: inline-block; }
+.btn:focus-visible { outline: 3px solid var(--blue); outline-offset: 2px; }
+.submit-row__note { margin: 12px 0 0; font-size: .88rem; min-height: 1.2em; }
+.submit-row__note.is-error { color: var(--danger); }
+
+/* ---------- Èxit ---------- */
+.done { text-align: center; padding: 40px 20px; animation: rise .5s ease both; }
+.done__mark { width: 64px; height: 64px; margin: 0 auto 18px; border-radius: 50%; background: var(--blue); color: #fff; font-size: 2rem; font-weight: 700; display: grid; place-items: center; }
+.done__title { font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .03em; font-weight: 400; font-size: 1.8rem; margin: 0 0 10px; color: var(--navy); }
+.done__text { color: var(--ink-soft); max-width: 44ch; margin: 0 auto 22px; }
+.done__summary { text-align: left; max-width: 460px; margin: 0 auto 26px; background: var(--card); border: 1px solid var(--line-ink); border-radius: var(--radius); padding: 18px; }
+.done__summary dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; }
+.done__summary dt { font-weight: 600; color: var(--ink-soft); font-size: .9rem; }
+.done__summary dd { margin: 0; font-size: .95rem; }
+
+
+@keyframes rise { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+
+/* ---- Punt verd "en directe" ---- */
+[data-tagline] {
+  color: #22c55e;
+}
+[data-tagline]::before {
+  content: "";
+  display: inline-block;
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #22c55e;
+  margin-right: 9px;
+  vertical-align: middle; position: relative; top: -1px;
+  animation: live-pulse 1.8s ease-out infinite;
+}
+@keyframes live-pulse {
+  0%   { box-shadow: 0 0 0 0    rgba(34,197,94,.7); }
+  100% { box-shadow: 0 0 0 6px rgba(34,197,94, 0); }
+}
+
+/* ---- Entrada escalonada al hero ---- */
+.eyebrow     { animation: rise .55s .08s ease both; }
+.hero__title { animation: rise .7s  .22s ease both; }
+.hero__lead  { animation: rise .65s .42s ease both; }
+
+/* ---- Resplendor respirant al hero ---- */
+.hero::before { animation: hero-glow 7s ease-in-out infinite; }
+@keyframes hero-glow {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: .5; }
+}
+
+/* ---- Línies de la pista: pampallugues suaus escalonades ---- */
+.rink__perim  { animation: rink-fade 6s 0s   ease-in-out infinite; }
+.rink__circle { animation: rink-fade 6s 1.5s ease-in-out infinite; }
+.rink__mid    { animation: rink-fade 6s 3s   ease-in-out infinite; }
+.rink__d      { animation: rink-fade 6s .8s  ease-in-out infinite; }
+.rink__goal        { animation: rink-fade 6s 2s   ease-in-out infinite; }
+.rink__crease      { animation: rink-fade 6s 2.4s ease-in-out infinite; }
+.rink__crease-spot  { animation: rink-fade 6s 2.8s ease-in-out infinite; }
+.rink__penalty-spot { animation: rink-fade 6s 3.2s ease-in-out infinite; }
+@keyframes rink-fade {
+  0%, 100% { opacity: .35; }
+  50%       { opacity: .6; }
+}
+@keyframes hero-glow-pulse {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: .38; }
+}
+@keyframes hero-drift {
+  from { transform: translate(0, 0) scale(1); }
+  to   { transform: translate(-30px, -18px) scale(1.12); }
+}
+
+/* ---- Setmana: micro-resposta al clic + halo si seleccionada ---- */
+
+/* ---- Botó principal: elevació + resplendor al hover (només amb ratolí) ---- */
+.btn--primary { transition: background .15s, box-shadow .15s, transform .15s; }
+/* L'elevació al hover només té sentit amb punter fi; en tàctil provoca el "doble toc"
+   (el primer toc activa el :hover i el botó "salta", el segon fa el clic). */
+@media (hover: hover) {
+  .btn--primary:hover:not(:disabled) {
+    background: var(--blue-deep);
+    box-shadow: 0 10px 32px rgba(31,90,224,.45);
+    transform: translateY(-2px);
+  }
+}
+.btn--primary:active:not(:disabled) {
+  transform: translateY(0);
+  box-shadow: 0 4px 14px rgba(31,90,224,.3);
+}
+
+/* ---- Pantalla d'èxit: entrada celebratòria ---- */
+@keyframes done-bounce {
+  0%   { transform: scale(0); opacity: 0; }
+  55%  { transform: scale(1.18); }
+  80%  { transform: scale(.94); }
+  100% { transform: scale(1); opacity: 1; }
+}
+.done__mark { animation: done-bounce .55s .05s ease both; }
+
+/* ---- Chip: resposta suau al hover ---- */
+.chip { transition: border-color .15s, background .15s, transform .12s; }
+.chip:not(.chip--delete):hover { transform: scale(1.04); }
+
+@media (max-width: 520px) {
+  /* ----- Hero mòbil: mateix fons fosc i glows d'estació que al PC -----
+     El hero conserva el fons antracita i els ::before/::after animats amb el
+     color de la temporada (hero-glow-pulse / hero-drift). Al mòbil només
+     s'amaga la pista decorativa, que no hi cap. */
+  .rink { display: none; }
+
+  /* El hero torna a ser la targeta fosca (com al PC) sobre el fons clar, i el
+     formulari hi queda encavalcat. En fer scroll, el JS (setupHeroParallax)
+     mou el hero avall a mitja velocitat: el formulari LLISCA per sobre seu,
+     com un full que el va tapant. El hero guanya una franja fosca extra a
+     baix perquè l'encavalcament inicial tingui lloc. */
+  .hero { padding-bottom: 30px; }
+  .main { position: relative; z-index: 5; margin-top: -38px; }
+  /* Sense hero visible (pissarra "no hi ha formularis") o a la pantalla
+     d'èxit, el solapament no té sentit: es desfà. */
+  body.page--no-forms .main,
+  body.page--done .main { margin-top: 0; }
+
+  /* Al wizard, el hero només acompanya el primer pas: als passos següents
+     s'amaga del tot i el formulari comença just sota el topbar. */
+  body.wizard-inner .hero { display: none; }
+  body.wizard-inner .main { margin-top: 0; padding-top: 14px; }
+
+  /* La pantalla d'èxit es converteix en una targeta flotant, com les seccions.
+     .done.done: guanya les regles de .done que venen més avall al fitxer
+     (degradat celebratori i la seva variant fosca), de mateixa especificitat. */
+  .done.done {
+    background: var(--card); border: 1px solid var(--line-ink);
+    border-radius: var(--radius); box-shadow: var(--shadow);
+    padding: 34px 18px; margin-top: 6px;
+  }
+
+  .hero__inner { padding-block: 24px 18px; }
+  /* El selector ja no és absolut al mòbil (vegeu .hero-nav avall): no cal reservar espai. */
+  .hero.has-slider .hero__inner { padding-bottom: 16px; }
+
+  .eyebrow { font-size: .92rem; letter-spacing: .16em; margin: 0 0 14px; }
+  .hero__title {
+    font-size: clamp(2rem, 9.2vw, 2.8rem);
+    line-height: 1.04; letter-spacing: .01em; max-width: 18ch; margin: 0 0 13px;
+  }
+  .hero__lead { font-size: 1rem; line-height: 1.5; max-width: 40ch; }
+
+  .btn--primary { width: 100%; justify-content: center; }
+  /* Targetes més fines al mòbil: ~12px extres d'amplada útil per als camps */
+  .section, .skeleton-card { padding: 18px 14px; }
+  /* Header comprimit al mòbil: menys alçada per guanyar espai útil de pantalla */
+  .topbar__inner { padding-block: 7px; gap: 10px; }
+  .emblem { width: 34px; height: 34px; border-radius: 9px; }
+  .topbar__camp { font-size: .9rem; }
+  .topbar__club { font-size: .72rem; }
+
+  /* Pills del slider: en FLUX (no absolutes) sota el text del hero. Salten de
+     línia quan no hi caben (res de scroll horitzontal: una pill tallada per la
+     vora de la pantalla quedava lletja en carregar la pàgina). */
+  .hero-nav {
+    position: relative; z-index: 2;   /* en flux però per damunt dels glows → tocables */
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 2px 16px 18px;
+  }
+
+  /* Toggles "C.P. Riudebitlles" i "família nombrosa": més fins al mòbil */
+  .rdb-field { margin-bottom: 10px; }
+  .rdb-toggle { padding: 7px 11px; gap: 8px; flex-wrap: wrap; }
+  .rdb-toggle__box { width: 18px; height: 18px; }
+  /* El text ocupa tota la 1a línia (al costat de la casella) i empeny
+     el badge a una 2a línia, en comptes d'estrènyer-lo a 3 línies */
+  .rdb-toggle__text { flex-basis: 100%; font-size: .82rem; line-height: 1.25; }
+  /* El badge no reserva espai fins que se selecciona; mida segons el
+     seu contingut, com una pill normal */
+  .rdb-toggle__badge {
+    display: none; width: auto;
+    margin: 4px 0 0 26px; font-size: .64rem; padding: 2px 7px;
+  }
+  .rdb-toggle:has(input:checked) .rdb-toggle__badge { display: inline-block; }
+}
+/* Targetes de preu apilades en fosc: la targeta (var--card) ja contrasta amb el fons
+   del bloc; només ajustem els filets blaus al to clar del tema fosc */
+@media (prefers-color-scheme: dark) {
+  /* Panell de setmanes: vora i ombra al to clar del tema fosc */
+  .child-weeks {
+    border-color: rgba(91,142,255,.22);
+    box-shadow: 0 9px 24px -16px rgba(0,0,0,.7);
+  }
+  /* En fosc, --navy/--blue s'aclareixen: forcem blaus prou foscos perquè
+     el text blanc de la targeta triada mantingui contrast. */
+  .week.is-selected {
+    background: linear-gradient(135deg, #2E63D6 0%, #3F78E6 100%);
+    border-color: #4178E6;
+    box-shadow: 0 8px 20px -10px rgba(0,0,0,.75);
+  }
+  .week.is-selected .week__check { color: #2E63D6; }
+  /* Pastilla de places al to verd del tema fosc */
+  .child-weeks .week__places { color: #5fd99a; background: rgba(34,160,90,.16); }
+  .child-weeks .week__places::before { background: #4fce8a; }
+  /* Fitxa de preu: pastilla al to del tema fosc; a la triada, sempre blanca */
+  .week__price { color: var(--ink); background: rgba(91,142,255,.14); }
+  .week.is-selected .week__price { color: #fff; background: rgba(255,255,255,.14); }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* ============================================================
+   Punts 1–6: progrés · preus · confetti · dark mode · haptics
+   ============================================================ */
+
+/* ---- 1. Indicador de progrés ---- */
+.form-progress {
+  display: flex; align-items: center; gap: 12px;
+  position: sticky; top: 66px; z-index: 20;
+  margin: -22px -20px 6px; padding: 11px 20px;
+  /* En repòs, sense fons: un rectangle opac tallaria l'ombra difusa que el hero
+     projecta sobre la pàgina. El fons només cal quan la barra queda enganxada. */
+  background: transparent;
+  border-bottom: 1px solid transparent;
+  transition: background .2s ease;
+}
+.form-progress.is-stuck { background: var(--paper); border-bottom-color: var(--line-ink); }
+.form-progress[hidden] { display: none; }
+.form-progress__track {
+  flex: 1; height: 6px; border-radius: 999px;
+  background: var(--line-ink); overflow: hidden;
+}
+.form-progress__bar {
+  height: 100%; width: 0%; border-radius: 999px; background: var(--blue);
+  transition: width .35s ease, background .35s ease;
+}
+.form-progress.is-complete .form-progress__bar { background: #22c55e; }
+.form-progress__label {
+  font-size: .8rem; color: var(--ink-soft); white-space: nowrap;
+  min-width: 170px; text-align: right;
+}
+.form-progress.is-complete .form-progress__label { color: #16a34a; font-weight: 700; }
+
+/* ---- 2. Checkbox C.P. Riudebitlles ---- */
+.rdb-heading { margin-top: 18px; margin-bottom: 8px; }
+.rdb-heading .field__help { margin-top: 2px; }
+.rdb-field { margin-bottom: 14px; }
+.rdb-toggle {
+  display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 10px 14px; border: 1.5px solid var(--line-ink);
+  border-radius: var(--radius-sm); background: #fff; width: 100%;
+  transition: border-color .15s, background .15s; user-select: none;
+}
+@media (hover: hover) {
+  .rdb-toggle:hover { border-color: var(--blue); background: var(--blue-soft); }
+}
+.rdb-toggle:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
+.rdb-toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.rdb-toggle__box {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 5px;
+  border: 1.5px solid var(--line-ink); background: #fff;
+  display: grid; place-items: center; transition: .15s;
+}
+.rdb-toggle:has(input:checked) .rdb-toggle__box {
+  background: var(--blue); border-color: var(--blue);
+}
+.rdb-toggle:has(input:checked) .rdb-toggle__box::after {
+  content: "✓"; color: #fff; font-size: .8rem; font-weight: 700;
+}
+.rdb-toggle__text { font-size: .9rem; color: var(--ink); flex: 1; }
+.rdb-toggle__text strong { color: var(--navy); }
+.rdb-toggle__badge {
+  font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--blue); background: rgba(31,90,224,.12); border-radius: 999px;
+  padding: 3px 9px; flex-shrink: 0; opacity: 0; transition: opacity .2s;
+}
+.rdb-toggle:has(input:checked) .rdb-toggle__badge { opacity: 1; }
+
+/* ---- 2. Preu per fill ---- */
+.child-price {
+  display: flex; align-items: center; gap: 12px;
+  margin-top: 12px; padding: 12px 16px;
+  background: linear-gradient(135deg, rgba(31,90,224,.07) 0%, rgba(31,90,224,.02) 100%);
+  border: 1px solid rgba(31,90,224,.15); border-left: 3px solid var(--blue);
+  border-radius: var(--radius-sm);
+  animation: rise .3s ease both;
+}
+/* L'atribut [hidden] ha de guanyar al display:flex de dalt (mateixa especificitat) */
+.child-price[hidden] { display: none; }
+/* Al mòbil (wizard actiu) el subtotal per jugador no es mostra: el total viu a la
+   barra inferior i el detall complet a la targeta del final del formulari.
+   Al PC, quan el rail lateral és actiu, també s'amaga (el rail ja mostra el
+   subtotal i el desglossament de cada jugador) → formulari més net. */
+body.has-wizard .child-price,
+body.pc-summary-on .child-price { display: none !important; }
+.child-price__icon {
+  flex-shrink: 0; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--blue); color: #fff;
+  font-family: "Anton", sans-serif; font-size: 1rem;
+  display: grid; place-items: center;
+}
+.child-price__body { display: flex; flex-direction: column; min-width: 0; }
+.child-price__label {
+  font-size: .72rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: var(--ink-soft);
+}
+.child-price__breakdown { font-size: .82rem; color: var(--ink-soft); }
+.child-price__breakdown:empty { display: none; }
+.child-price__amount {
+  margin-left: auto; flex-shrink: 0;
+  font-family: "Anton", sans-serif; font-size: 1.45rem; letter-spacing: .02em; color: var(--blue);
+}
+
+/* ---- 2. Resum total de preus ---- */
+#price-total-card { margin-bottom: 22px; }
+.price-total-card {
+  background: linear-gradient(180deg, rgba(31,90,224,.03) 0%, rgba(31,90,224,.06) 100%);
+  border: 1px solid rgba(31,90,224,.16); border-left: 3px solid var(--blue);
+  border-radius: var(--radius);
+  padding: 18px 20px; box-shadow: var(--shadow); animation: rise .4s ease both;
+}
+.price-total__header { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; }
+.price-total__icon {
+  flex-shrink: 0; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--blue); color: #fff;
+  font-family: "Anton", sans-serif; font-size: .9rem;
+  display: grid; place-items: center;
+}
+.price-total__title {
+  font-family: "Anton", sans-serif; text-transform: uppercase;
+  letter-spacing: .05em; font-size: 1rem; color: var(--navy);
+}
+.price-total__row {
+  display: grid; grid-template-columns: 1fr auto auto; gap: 6px 16px;
+  align-items: center; padding: 8px 0;
+  border-bottom: 1px solid rgba(31,90,224,.08); font-size: .9rem;
+}
+.price-total__row:last-child:not(.price-total__row--grand) { border-bottom: none; padding-bottom: 0; }
+.price-total__name { font-weight: 700; color: var(--navy); }
+.price-total__meta { color: var(--ink-soft); font-size: .82rem; }
+.price-total__amount {
+  font-family: "Anton", sans-serif; font-size: 1.2rem; color: var(--blue); letter-spacing: .02em;
+  white-space: nowrap; flex-shrink: 0;
+}
+.price-total__divider { height: 1px; background: var(--line-ink); margin: 10px 0 0; }
+
+/* Franja "hero" del total: bloc blau sòlid, coherent amb la marca */
+.price-total__row--grand {
+  position: relative; overflow: hidden;
+  display: flex; justify-content: flex-end; align-items: center; gap: 14px;
+  background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 58%, var(--blue-deep) 100%);
+  margin: 12px -20px -18px; padding: 18px 22px 18px;
+  border-radius: 0 0 var(--radius) var(--radius); border-bottom: none;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+/* Resplendor diagonal subtil al cantó superior */
+.price-total__row--grand::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse 65% 130% at 88% -10%, rgba(79,142,255,.55) 0%, transparent 60%);
+}
+.price-total__row--grand .price-total__name {
+  position: relative; z-index: 1;
+  font-family: "Anton", sans-serif; font-size: 1.2rem; font-weight: 400;
+  letter-spacing: .04em; text-transform: uppercase; color: #fff;
+}
+.price-total__row--grand .price-total__amount {
+  position: relative; z-index: 1;
+  font-family: "Anton", sans-serif; font-size: 1.2rem; letter-spacing: .01em;
+  color: #fff; -webkit-text-fill-color: #fff; background: none;
+  text-shadow: 0 2px 12px rgba(0,0,0,.22);
+}
+
+/* Desglossament per fill i per setmana */
+.price-total__child {
+  padding: 10px 0;
+  border-bottom: 1px solid rgba(31,90,224,.08);
+}
+.price-total__child:last-of-type { border-bottom: none; padding-bottom: 4px; }
+.price-total__child-hd {
+  display: flex; justify-content: space-between; align-items: baseline;
+  gap: 10px; margin-bottom: 5px;
+}
+.price-total__child-hd .price-total__name { min-width: 0; }
+.price-total__week-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 3px 0 3px 10px; font-size: .85rem; color: var(--ink-soft);
+}
+.price-total__week-label::before { content: "·"; margin-right: 5px; opacity: .5; }
+.price-total__week-price { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.price-total__tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.price-total__tag {
+  font-size: .8rem; padding: 4px 10px; border-radius: 999px;
+  background: var(--card); border: 1.5px solid var(--line-ink);
+  color: var(--ink-soft); font-weight: 600;
+}
+
+/* Xifres tabulars a tots els imports: amplada fixa per dígit → columnes de preus
+   perfectament alineades i sense salts d'amplada quan el total canvia. */
+.child-price__amount,
+.price-total__amount, .price-total__week-price,
+.pcsum__amount, .pcsum__week-price, .pcsum__total-amount {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   Resum lateral d'inscripció (PC ample, sense wizard)
+   ============================================================
+   Mirall del popup de fills del wizard mòbil: nens apuntats + import
+   detallat, però com a panell enganxat al costat del formulari. Només
+   s'activa quan el JS afegeix .pc-summary-on al body (PC ≥1080px, formulari
+   visible); altrament .main es manté com la columna centrada de sempre. */
+#pc-summary { display: none; }
+@media (pointer: fine) {
+  body.pc-summary-on .main {
+    max-width: 1100px;
+    display: grid;
+    grid-template-columns: minmax(0, 720px) 308px;
+    gap: 0 32px;
+    justify-content: center;
+    align-items: start;
+  }
+  /* La topbar i el hero s'alineen amb la graella ampla del formulari */
+  body.pc-summary-on .topbar__inner { max-width: 1100px; }
+  body.pc-summary-on .hero__inner { max-width: 1100px; }
+  body.pc-summary-on .hero__title { max-width: 22ch; }
+  body.pc-summary-on .hero__lead { max-width: 62ch; }
+  /* Columna esquerra: formulari. Columna dreta: un sol contenidor (#pc-aside) que
+     apila el "ja t'havíem vist" + el resum. En ser un únic element de graella,
+     evitem que l'alçada del formulari es reparteixi entre files i empenyi el rail. */
+  /* Tots dos a la fila 1 explícitament: si no, com que #pc-aside va abans al DOM i
+     ocupa la col·2, l'auto-placement empenyia el formulari a la fila 2 (molt avall). */
+  body.pc-summary-on #form { grid-column: 1; grid-row: 1; min-width: 0; }
+  body.pc-summary-on #pc-aside {
+    grid-column: 2; grid-row: 1;
+    position: sticky;
+    top: 82px;
+    align-self: start;
+    max-height: calc(100vh - 100px);
+    overflow-y: auto;
+  }
+  body.pc-summary-on #pc-summary { display: block; }
+  /* "Ja t'havíem vist" dins la columna: separat del resum, radi coherent i compacte. */
+  body.pc-summary-on .returning { margin: 0 0 16px; border-radius: var(--radius); }
+  body.pc-summary-on .returning__icon { width: 36px; height: 36px; }
+  body.pc-summary-on .returning__title { font-size: .95rem; }
+  body.pc-summary-on .returning__hint { white-space: normal; }
+  body.pc-summary-on .returning__toggle { gap: 11px; padding: 8px 2px; }
+  /* Amb el rail actiu, la targeta de total del final sobra (info duplicada) */
+  body.pc-summary-on #price-total-card { display: none; }
+}
+.pc-summary {
+  background: var(--card);
+  border: 1px solid var(--line-ink);
+  border-radius: var(--radius);
+  padding: 15px 15px 17px;
+  box-shadow: 0 14px 34px -20px rgba(14,42,99,.5);
+  animation: rise .4s ease both;
+}
+.pcsum__head {
+  display: flex; align-items: center; gap: 10px;
+  padding-bottom: 12px; margin-bottom: 12px;
+  border-bottom: 1px solid var(--line-ink);
+}
+.pcsum__head-icon {
+  flex: 0 0 auto; width: 30px; height: 30px; border-radius: 9px;
+  display: grid; place-items: center; background: var(--blue); color: #fff;
+}
+.pcsum__head-title {
+  font-family: "Anton", sans-serif; text-transform: uppercase;
+  letter-spacing: .04em; font-size: .92rem; color: var(--navy);
+}
+.pcsum__count {
+  margin-left: auto; min-width: 24px; height: 24px; padding: 0 7px;
+  display: grid; place-items: center; border-radius: 999px;
+  background: var(--blue-soft); color: var(--blue);
+  font-weight: 700; font-size: .82rem;
+}
+.pcsum__body { display: flex; flex-direction: column; gap: 9px; }
+.pcsum__item {
+  padding: 10px 11px; border-radius: var(--radius-sm);
+  background: rgba(14,42,99,.035); cursor: pointer;
+  transition: background .15s, transform .12s;
+}
+.pcsum__item:hover { background: rgba(31,90,224,.08); }
+.pcsum__item:active { transform: scale(.99); }
+.pcsum__item.is-incomplete { opacity: .82; }
+.pcsum__row { display: flex; align-items: center; gap: 9px; }
+.pcsum__avatar {
+  flex: 0 0 auto; width: 26px; height: 26px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--blue); color: #fff;
+  font-weight: 700; font-size: .8rem;
+}
+.pcsum__name {
+  font-weight: 600; font-size: .9rem; color: var(--navy);
+  min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.pcsum__badge {
+  flex: 0 0 auto;
+  font-size: .64rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--ink-soft); background: rgba(14,42,99,.08);
+  border-radius: 999px; padding: 2px 7px;
+}
+.pcsum__amount {
+  margin-left: auto; flex: 0 0 auto;
+  font-family: "Anton", sans-serif; font-size: 1rem; letter-spacing: .01em; color: var(--navy);
+}
+.pcsum__weeks {
+  margin-top: 7px; padding-left: 35px;
+  display: flex; flex-direction: column; gap: 3px;
+}
+.pcsum__week {
+  display: flex; justify-content: space-between; gap: 10px;
+  font-size: .78rem; color: var(--ink-soft);
+}
+.pcsum__week-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pcsum__week-price { font-weight: 600; white-space: nowrap; }
+.pcsum__total {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  margin: 14px -15px -17px; padding: 16px 18px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 58%, var(--blue-deep) 100%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.14);
+}
+.pcsum__total-label {
+  font-family: "Anton", sans-serif; font-size: 1.05rem; font-weight: 400;
+  letter-spacing: .04em; text-transform: uppercase; color: #fff;
+}
+.pcsum__total-amount {
+  margin-left: 0; font-size: 1.25rem; color: #fff;
+  text-shadow: 0 2px 12px rgba(0,0,0,.22);
+}
+.pcsum__hint { margin: 12px 0 0; font-size: .82rem; color: var(--ink-soft); }
+
+/* ---- 3. Confetti ---- */
+.confetti-container {
+  position: fixed; inset: 0; pointer-events: none; z-index: 9999; overflow: hidden;
+}
+.confetti-piece { position: absolute; top: -12px; animation: confetti-fall linear forwards; }
+@keyframes confetti-fall {
+  0%   { transform: translateY(0) rotate(0deg) scaleX(1); opacity: 1; }
+  80%  { opacity: 1; }
+  100% { transform: translateY(110vh) rotate(800deg) scaleX(-1); opacity: 0; }
+}
+
+/* ---- 3. Pantalla d'èxit millorada ---- */
+.done {
+  background: linear-gradient(160deg, rgba(31,90,224,.05) 0%, transparent 55%);
+  border-radius: var(--radius);
+}
+.done__mark {
+  background: linear-gradient(135deg, var(--blue) 0%, #22c55e 100%);
+  box-shadow: 0 8px 32px rgba(31,90,224,.38);
+}
+
+/* ---- 4. Dark mode ---- */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --blue:      #5B8EFF;
+    --blue-deep: #7AACFF;
+    --navy:      #A8BFFF;
+    --rink-line: #5B8EFF;
+    --blue-soft: #162040;
+    --paper:     #090E1A;
+    --card:      #101828;
+    --ink:       #E2E8F8;
+    --ink-soft:  #7A90B8;
+    --line-ink:  #1E2D4A;
+    --danger:    #FF7070;
+  }
+
+  /* Capçalera */
+  .topbar { background: var(--card); }
+
+  /* Inputs */
+  .input, .select, .textarea { background: var(--card); color: var(--ink); }
+  /* El shorthand de dalt esborra la fletxa del select: la repintem en to clar */
+  .select {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237A90B8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 13px center;
+    background-size: 15px;
+  }
+
+  /* Setmanes i opcions */
+  .choice, .week { background: var(--card); }
+
+  /* Checkboxes personalitzats */
+  .rdb-toggle { background: var(--card); }
+  .rdb-toggle:has(input:checked) { background: var(--blue-soft); }
+  .rdb-toggle__box { background: var(--card); }
+  .rdb-toggle__badge { background: rgba(91,142,255,.18); color: var(--blue); }
+  .check__box { background: var(--card); }
+
+  /* Fitxers (la versió mòbil se sobreescriu més avall, després de la seva base) */
+  .filebox { background: linear-gradient(180deg, var(--card) 0%, #0B1220 100%); }
+
+  /* Botó "Treure": to vermell del tema fosc */
+  .child-block__remove {
+    background: rgba(255,112,112,.12);
+    border-color: rgba(255,112,112,.28);
+  }
+  .child-block__remove:hover { background: var(--danger); border-color: var(--danger); color: #0A1020; }
+
+  /* Notes i etiquetes */
+  .note { background: var(--blue-soft); }
+
+  /* Campus chips */
+  .chip { color: var(--ink); }
+  /* El chip primari fa servir els blaus clars del mode fosc: text fosc per contrast */
+  .chip--all { color: #0A1020; }
+
+  /* Barra "ja t'havíem vist" */
+  .returning {
+    background: linear-gradient(135deg, var(--blue-soft) 0%, var(--card) 68%);
+    border-color: rgba(91,142,255,.24);
+  }
+  .returning__chevron { background: rgba(255,255,255,.06); }
+  .returning__close { background: rgba(255,255,255,.04); }
+
+  /* Botó ghost (Inscriure un altre..., Tornar a provar) */
+  .btn--ghost { background: var(--card); }
+
+  /* Botó primari: en fosc --blue s'aclareix (#5B8EFF) i el text blanc perdia
+     contrast; text fosc com ja fa .chip--all */
+  .btn--primary { color: #0A1020; }
+  .btn--primary .btn__spinner {
+    border-color: rgba(10,16,32,.35);
+    border-top-color: #0A1020;
+  }
+
+  /* Blocs de fill */
+  .child-block { background: rgba(255,255,255,.02); }
+  .child-block:first-child { background: transparent; }
+
+  /* Pantalla d'èxit */
+  .done { background: linear-gradient(160deg, rgba(91,142,255,.08) 0%, transparent 55%); }
+
+  /* Progrés: etiqueta "completat" passa a verd clar */
+  .form-progress.is-complete .form-progress__label { color: #4ade80; }
+
+  /* Targetes de preu */
+  .child-price {
+    background: linear-gradient(135deg, rgba(91,142,255,.1) 0%, rgba(91,142,255,.04) 100%);
+    border-color: rgba(91,142,255,.22);
+  }
+  .price-total__child { border-bottom-color: var(--line-ink); }
+
+  /* Pill actiu al hero slider: mantenir text fosc sobre fons blanc */
+  .hero-pill.is-active { color: #0E2A63; }
+
+  /* Bloc de preu final en mode fosc */
+  .price-total-card {
+    background: linear-gradient(180deg, rgba(91,142,255,.08) 0%, rgba(91,142,255,.18) 100%);
+    border-color: rgba(91,142,255,.22);
+  }
+  .price-total__row--grand {
+    background: linear-gradient(135deg, var(--navy) 0%, var(--blue) 60%, var(--blue-deep) 100%);
+  }
+  .price-total__row--grand .price-total__amount {
+    color: #fff; -webkit-text-fill-color: #fff; background: none;
+  }
+  .price-total__tag { background: var(--card); border-color: var(--line-ink); }
+}
+
+
+/* ---- 11. Consentiment dins la secció de protecció de dades ---- */
+.section .consent {
+  padding-top: 14px; padding-bottom: 2px;
+  border-top: 1px solid var(--line-ink); margin-top: 10px;
+}
+.section .signature {
+  padding-top: 16px; padding-bottom: 2px;
+  border-top: 1px solid var(--line-ink); margin-top: 14px;
+}
+
+/* ---- 12. Referència de confirmació ---- */
+.done__ref {
+  font-size: .82rem; color: var(--ink-soft); letter-spacing: .04em;
+  background: var(--blue-soft); border-radius: 999px;
+  padding: 4px 14px; display: inline-block; margin: -4px 0 18px;
+}
+.done__actions {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 4px;
+}
+
+/* ---------- Filebox versió mòbil (2 botons) ---------- */
+/* Compacta: sense caixa exterior (vora/fons/padding), només els dos botons en horitzontal.
+   Ocupa molta menys alçada que la versió en columna anterior. */
+.filebox--mobile {
+  display: flex; gap: 8px; flex-wrap: wrap;
+}
+.filebox__mobile-btn {
+  flex: 1 1 120px;
+  display: flex; flex-direction: row; align-items: center; justify-content: center; gap: 7px;
+  min-height: 46px; padding: 9px 12px;
+  background: var(--blue-soft); border: 1.5px solid rgba(31,90,224,.2);
+  border-radius: var(--radius-sm); cursor: pointer;
+  font-family: inherit; font-size: .88rem; font-weight: 600; color: var(--navy);
+  text-align: center; transition: background .15s, border-color .15s;
+}
+.filebox__mobile-btn:active { background: rgba(31,90,224,.18); border-color: var(--blue); }
+.filebox__mobile-btn input { display: none; }
+.filebox__mobile-icon { font-size: 1.15rem; line-height: 1; }
+.filebox__hint--mobile {
+  width: 100%; text-align: center;
+  font-size: .73rem; color: var(--ink-soft); margin: 1px 0 0;
+}
+
+/* ---------- Transició entre passos del wizard ---------- */
+/* Conté l'animació lateral perquè no aparegui un scroll horizontal momentani.
+   (overflow-x: clip no converteix overflow-y en scroll, a diferència de hidden.) */
+#form-sections { overflow-x: clip; }
+@keyframes section-enter-next {
+  from { opacity: 0; transform: translateX(28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+@keyframes section-enter-prev {
+  from { opacity: 0; transform: translateX(-28px); }
+  to   { opacity: 1; transform: translateX(0); }
+}
+.section--enter-next { animation: section-enter-next .34s cubic-bezier(.22,.61,.36,1) both; }
+.section--enter-prev { animation: section-enter-prev .34s cubic-bezier(.22,.61,.36,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .section--enter-next, .section--enter-prev { animation: none; }
+}
+
+/* ---------- Wizard de passos ---------- */
+.wizard-nav {
+  position: fixed; bottom: 0; left: 0; right: 0; z-index: 30;
+  border-top: 1px solid rgba(214,222,236,.6);
+  box-shadow: 0 -10px 34px rgba(14,42,99,.09);
+}
+/* Tots els controls reaccionen al primer toc, sense el retard ni el zoom de doble toc. */
+.wizard-nav button { touch-action: manipulation; }
+/* El vidre esmerilat va en un pseudo-element SENSE interacció. Posar backdrop-filter
+   directament a una barra fixa fa que molts navegadors mòbils "perdin" el primer toc
+   (cal clicar dos cops). A més d'aïllar-lo aquí, el promovem a la seva PRÒPIA capa de
+   composició (translateZ): així, quan la barra d'eines del navegador s'encongeix/expandeix
+   en fer scroll, només es re-rasteritza aquesta capa de vidre i la dels botons queda
+   intacta i rep el toc a la primera. */
+.wizard-nav::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: rgba(255,255,255,.82);
+  -webkit-backdrop-filter: saturate(180%) blur(16px);
+  backdrop-filter: saturate(180%) blur(16px);
+  transform: translateZ(0);
+}
+/* Sense suport de backdrop-filter, fons sòlid per no quedar translúcid */
+@supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .wizard-nav::before { background: var(--card); }
+}
+/* Quan el wizard és actiu, empeny el contingut per sobre de la barra fixa */
+body.has-wizard { padding-bottom: calc(70px + env(safe-area-inset-bottom)); }
+/* Text d'error: píndola flotant (toast) just sobre la barra. Així no cal reservar-li espai
+   a sota i la barra pot ser ben compacta; apareix amb un fos i no desplaça res. */
+.wizard-nav__note {
+  position: absolute; left: 50%; bottom: calc(100% + 8px);
+  transform: translateX(-50%) translateY(5px);
+  width: max-content; max-width: calc(100vw - 28px);
+  margin: 0; padding: 7px 15px; border-radius: 999px;
+  background: var(--danger); color: #fff;
+  text-align: center; font-size: .8rem; font-weight: 600; line-height: 1.25;
+  box-shadow: 0 6px 20px rgba(192,57,43,.32);
+  opacity: 0; pointer-events: none;
+  transition: opacity .2s ease, transform .2s ease;
+}
+.wizard-nav__note.is-error { opacity: 1; transform: translateX(-50%) translateY(0); }
+/* Fila de botons: exactament 3 fills → Enrere | Indicador | Acció */
+.wizard-nav__row {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 6px;
+  max-width: var(--maxw);
+  margin-inline: auto;
+  /* Compacta: amb la barra del Safari present (env≈0) queda ben arran de baix */
+  padding: 9px 16px;
+  padding-bottom: max(9px, env(safe-area-inset-bottom));
+  /* Els botons pugen/baixen suaument quan apareix/desapareix la barra del Safari */
+  transition: padding-bottom .22s ease;
+}
+/* iOS Safari: quan la seva barra inferior es minimitza, el fons de la pantalla queda
+   reservat com a zona per fer-la reaparèixer i el primer toc als botons hi "desperta" la
+   barra del Safari. En aquest estat (classe afegida des del JS via visualViewport) pugem
+   els botons clarament per sobre d'aquesta zona. El fons de la nostra barra es manté fins a
+   baix, així no es perd l'aspecte. Limitat a iOS amb -webkit-touch-callout. */
+@supports (-webkit-touch-callout: none) {
+  /* Safari PRESENT: la seva barra inferior ja cobreix l'indicador d'inici, així que no cal
+     reservar el safe-area → la nostra barra queda ben arran de baix (abans hi havia un buit
+     de ~34px que no servia per a res). */
+  .wizard-nav__row { padding-bottom: 8px; }
+  body.has-wizard { padding-bottom: 64px; }
+  /* Barra del navegador AMAGADA: pugem els botons exactament l'alçada MESURADA de la barra del
+     navegador (--bar-lift, calculada pel JS segons Safari/Chrome…). Aquesta mesura ja inclou la
+     zona de l'indicador d'inici, per això no hi sumem env. */
+  body.ios-toolbar-hidden .wizard-nav__row { padding-bottom: var(--bar-lift, 44px); }
+  body.ios-toolbar-hidden.has-wizard { padding-bottom: calc(60px + var(--bar-lift, 44px)); }
+}
+/* Zona esquerra: contenidor de botó enrere + resum de fills */
+.wizard-nav__left { justify-self: start; display: flex; align-items: center; gap: 6px; min-width: 0; }
+.wizard-nav__back[hidden] { display: none !important; }
+/* Botó "Enrere": pastilla suau, sense vora dura */
+.wizard-nav__back {
+  background: var(--blue-soft); border-color: transparent; color: var(--navy);
+  padding-inline: 16px;
+}
+.wizard-nav__back .wz-chev { stroke: var(--navy); }
+/* Peces compartides del xip de resum (ara viu al topbar) */
+/* Icona de persones plena (sòlida, sense contorn) */
+.wc__people { fill: var(--blue); stroke: none; }
+.wc__chevron { stroke: var(--ink-soft); transition: transform .2s ease; }
+/* Badge del preu total: píndola blava que conviu amb el comptador de nens.
+   S'anima en canviar (animateCount). */
+.wc__price {
+  display: inline-flex; align-items: center;
+  margin-left: 2px; padding: 3px 9px; border-radius: 999px;
+  background: var(--blue); color: #fff;
+  font-size: .8rem; font-weight: 800; line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+  box-shadow: 0 1px 5px rgba(31,90,224,.32);
+}
+.wc__price[hidden] { display: none !important; }
+
+/* Pastilla de recuperació de dades (mòbil): icona + text. Només la icona batega. */
+.wizard-nav__recover {
+  position: relative; flex: 0 1 auto; min-width: 0;
+  height: 44px; padding: 0 13px 0 11px; border-radius: 999px; border: none; cursor: pointer;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--blue-soft); color: var(--blue);
+  font: inherit;   /* els <button> no hereten la font: la forcem com fa .btn (Següent/Enrere) */
+  transition: background .15s, transform .12s;
+}
+.wizard-nav__recover-text {
+  min-width: 0;   /* permet l'el·lipsi i que la pastilla encongeixi sense trepitjar l'indicador */
+  font-size: .9rem; font-weight: 700; line-height: 1;   /* igual que els botons Enrere/Següent */
+  color: var(--blue); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.wizard-nav__recover[hidden] { display: none !important; }
+.wizard-nav__recover:active { transform: scale(.96); }
+.wizard-nav__recover.is-open { background: var(--blue); color: #fff; }
+.wizard-nav__recover.is-open .wizard-nav__recover-text { color: #fff; }
+/* Anell de batec NOMÉS a la icona (no a tota la pastilla). S'atura en obrir el popup. */
+.wizard-nav__recover-icon {
+  flex: 0 0 auto; display: flex; align-items: center; justify-content: center;
+  border-radius: 50%;
+  animation: recover-pulse 1.9s ease-out infinite;
+}
+.wizard-nav__recover svg { stroke: var(--blue); }
+.wizard-nav__recover.is-open .wizard-nav__recover-icon { animation: none; }
+.wizard-nav__recover.is-open svg { stroke: #fff; }
+@keyframes recover-pulse {
+  0%   { box-shadow: 0 0 0 0   rgba(31,90,224,.5); }
+  70%  { box-shadow: 0 0 0 7px rgba(31,90,224,0); }
+  100% { box-shadow: 0 0 0 7px rgba(31,90,224,0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wizard-nav__recover-icon { animation: none; }
+}
+/* Títol del popup de recuperació */
+.wcp__title {
+  margin: 2px 4px 10px; font-size: .82rem; font-weight: 700; color: var(--navy);
+}
+
+/* Popup de fills (s'obre cap amunt sobre la barra) */
+.wizard-children-popup {
+  position: absolute; bottom: 100%; left: 0; right: 0;
+  background: var(--card);
+  border-top: 1px solid var(--line-ink);
+  border-bottom: none;
+  box-shadow: 0 -6px 24px rgba(14,42,99,.13);
+  border-radius: 14px 14px 0 0;
+  padding: 8px 14px 4px;
+  max-height: 55vh; overflow-y: auto;
+}
+/* Variant "des de dalt": obert amb el xip del topbar, es desplega sota la capçalera */
+.wizard-children-popup.is-top {
+  position: fixed; top: 58px; bottom: auto; left: 10px; right: 10px;
+  border: 1px solid var(--line-ink);
+  border-radius: 14px;
+  box-shadow: 0 16px 36px rgba(14,42,99,.24);
+  max-height: 60vh;
+}
+.wcp__list { display: flex; flex-direction: column; gap: 2px; }
+.wcp__item {
+  display: flex; flex-direction: column;
+  padding: 2px 0;
+}
+.wcp__item + .wcp__item { border-top: 1px solid var(--line-soft, rgba(214,222,236,.5)); }
+/* Fila principal del fill (avatar + nom + subtotal + eliminar) */
+.wcp__row { display: flex; align-items: center; gap: 10px; }
+.wcp__scroll-btn {
+  flex: 1; display: flex; align-items: center; gap: 10px;
+  background: none; border: none; padding: 9px 8px;
+  border-radius: 10px; cursor: pointer; text-align: left;
+  font-family: inherit; color: var(--ink);
+  transition: background .12s;
+}
+.wcp__scroll-btn:active { background: var(--blue-soft); }
+.wcp__avatar {
+  width: 30px; height: 30px; border-radius: 50%; flex-shrink: 0;
+  background: var(--blue); color: #fff;
+  display: flex; align-items: center; justify-content: center;
+  font-size: .82rem; font-weight: 700;
+}
+.wcp__name { font-size: .88rem; font-weight: 600; flex: 1; min-width: 0; }
+.wcp__incomplete {
+  flex-shrink: 0;
+  font-size: .72rem; color: var(--danger); font-weight: 500;
+  background: #fdecea; padding: 2px 6px; border-radius: 999px;
+}
+/* Preu individual de cada fill, alineat a la dreta del seu nom */
+.wcp__amount {
+  flex-shrink: 0; font-size: .85rem; font-weight: 800;
+  color: var(--blue); font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+}
+/* Desglossament de setmanes sota cada fill: la "suma" que dona el subtotal */
+.wcp__weeks {
+  display: flex; flex-direction: column; gap: 3px;
+  margin: 1px 8px 7px 48px;   /* sagnat per alinear sota el nom (avatar 30 + gaps) */
+}
+.wcp__week {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  font-size: .78rem; color: var(--ink-soft);
+}
+.wcp__week-label { min-width: 0; }
+.wcp__week-price { flex-shrink: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* Peu del popup amb el total general (quan hi ha més d'un fill) */
+.wcp__total {
+  display: flex; align-items: center; justify-content: space-between;
+  margin: 8px 8px 6px; padding-top: 11px;
+  border-top: 1px solid var(--line-ink);
+}
+.wcp__total-label { font-size: .85rem; font-weight: 700; color: var(--navy); }
+.wcp__total-amount {
+  font-size: 1.05rem; font-weight: 800; color: var(--blue);
+  font-variant-numeric: tabular-nums; letter-spacing: -.01em;
+}
+/* Indicador de progrés: nom del pas + punts (el pas actiu s'allarga en píndola) */
+.wizard-nav__indicator {
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 4px; min-width: 0; overflow: hidden;
+}
+/* El títol del pas mai ha d'envair les cel·les dels botons: amplada acotada amb
+   ellipsi, i més estreta com més petita és la pantalla (els botons, el resum de
+   fills i el preu de les cel·les laterals necessiten el seu espai). */
+.wzstep {
+  font-size: .64rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--ink-soft); max-width: 96px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+@media (max-width: 420px) {
+  .wzstep { max-width: 72px; }
+}
+@media (max-width: 360px) {
+  .wzstep { display: none; }   /* sense lloc: els puntets ja indiquen el progrés */
+}
+.wzdots { display: flex; align-items: center; gap: 6px; }
+.wzdot {
+  width: 7px; height: 7px; border-radius: 999px;
+  background: var(--line-ink); flex-shrink: 0;
+  transition: width .28s cubic-bezier(.4,0,.2,1), background .28s ease;
+}
+.wzdot.is-done { background: var(--blue); }
+.wzdot.is-active { width: 22px; background: var(--blue); }
+/* Contenidor de l'acció (3r fill del grid): sempre ocupa la cel·la de la dreta */
+.wizard-nav__action {
+  justify-self: end;
+  display: flex; align-items: center;
+}
+.wizard-nav .btn {
+  padding: 10px 18px; font-size: .9rem; gap: 6px;
+  white-space: nowrap; min-height: 44px;
+}
+.wizard-nav .btn .wz-chev { flex-shrink: 0; }
+/* Botons de la barra: ombra continguda i neta (el glow gran del CTA gran
+   es veuria com un blur estrany al voltant d'aquests botons petits). */
+.wizard-nav .btn--primary { box-shadow: 0 2px 6px rgba(31,90,224,.28); }
+.wizard-nav .btn--primary:active:not(:disabled) { box-shadow: 0 1px 3px rgba(31,90,224,.3); }
+/* El botó "Següent" sempre amb el blau fosc (no el clar que canviava en clicar) i sense ombres. */
+.wizard-nav__next,
+.wizard-nav__next:active:not(:disabled) { background: var(--blue-deep); box-shadow: none; }
+/* scrollIntoView deixa marge per la barra fixa */
+html { scroll-padding-bottom: 84px; }
+/* .btn té display:inline-flex que guanya contra [hidden] del navegador → forcem */
+.wizard-nav__action .btn[hidden] { display: none !important; }
+/* Botó d'enviament deshabilitat fins que el formulari és complet */
+#wizard-submit:disabled {
+  opacity: .38; cursor: not-allowed;
+  box-shadow: none !important; transform: none !important;
+  pointer-events: none;
+}
+/* Pantalles molt petites: botons més compactes */
+@media (max-width: 360px) {
+  .wizard-nav .btn { padding: 10px 13px; font-size: .84rem; }
+  .wizard-nav__recover-text { font-size: .84rem; }   /* compacta igual que els botons */
+  .wizard-nav__row { padding-inline: 12px; gap: 4px; }
+}
+@media (max-width: 520px) {
+  /* Al mòbil traiem del tot la barra de progrés superior: el wizard-nav inferior
+     ja informa del pas i guanyem espai útil de pantalla. */
+  .form-progress { display: none !important; }
+  /* Menys espai entre el hero i el formulari (el de dalt sobrava). */
+  .main { padding-top: 14px; }
+}
+/* Oculta el wizard-nav a la pantalla d'èxit i durant la càrrega */
+.page--done #wizard-nav,
+.page--loading #wizard-nav { display: none; }
+
+/* Mode fosc de la barra del wizard. Va AQUÍ (després de les regles base) i no al
+   bloc fosc principal perquè aquelles regles són posteriors al bloc i, amb la mateixa
+   especificitat, guanyarien. */
+@media (prefers-color-scheme: dark) {
+  .wizard-nav {
+    border-top-color: rgba(91,142,255,.14);
+    box-shadow: 0 -8px 30px rgba(0,0,0,.45);
+  }
+  .wizard-nav::before { background: rgba(16,24,40,.82); }
+  @supports not ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .wizard-nav::before { background: var(--card); }
+  }
+  /* blue-deep és més CLAR que blue en fosc → el text blanc hi perdria contrast.
+     Igualem el "Següent" al blau estàndard, com la resta de botons primaris. */
+  .wizard-nav__next,
+  .wizard-nav__next:active:not(:disabled) { background: var(--blue); }
+  /* Popup de fills: el rosa clar fix dels estats no funciona en fosc */
+  .wcp__incomplete { background: rgba(255,112,112,.16); }
+  /* Toast d'error: en fosc, --danger és clar i el text blanc hi perdria contrast →
+     fem servir un vermell saturat de fons i mantenim el text blanc. */
+  .wizard-nav__note { background: #C0392B; box-shadow: 0 6px 20px rgba(0,0,0,.45); }
+}
+
+/* ---- Línia de connexió entre seccions (PC, sense wizard) ----
+   Uneix les pastilles 01·02·03 amb un fil vertical que travessa el buit entre
+   targetes: reforça la sensació de recorregut, fent joc amb la barra de progrés. */
+@media (min-width: 521px) {
+  body:not(.has-wizard) #form-sections .section { position: relative; }
+  body:not(.has-wizard) #form-sections .section:not(:last-child)::after {
+    content: "";
+    position: absolute; left: 37px; bottom: -20px;
+    width: 2px; height: 21px;
+    border-radius: 999px;
+    background: linear-gradient(180deg, rgba(31,90,224,.35) 0%, rgba(31,90,224,.12) 100%);
+    pointer-events: none;
+  }
+}
+@media (min-width: 521px) and (prefers-color-scheme: dark) {
+  body:not(.has-wizard) #form-sections .section:not(:last-child)::after {
+    background: linear-gradient(180deg, rgba(91,142,255,.4) 0%, rgba(91,142,255,.14) 100%);
+  }
+}
+
+/* ---- Topbar translúcida amb vidre esmerilat ----
+   Mateix truc que la .wizard-nav. Va al final perquè la regla fosca guanyi el
+   .topbar { background: var(--card) } del bloc fosc principal. */
+@supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+  .topbar {
+    background: rgba(255,255,255,.8);
+    -webkit-backdrop-filter: saturate(180%) blur(14px);
+    backdrop-filter: saturate(180%) blur(14px);
+  }
+  @media (prefers-color-scheme: dark) {
+    .topbar { background: rgba(16,24,40,.78); }
+  }
+}
+
+/* ---- Print ---- */
+@media print {
+  .topbar, .hero, .returning, .form, #loading, #load-error, #closed,
+  .done__actions, .confetti-container, #form-progress,
+  #wizard-nav { display: none !important; }
+  body { background: #fff; color: #000; -webkit-print-color-adjust: exact; }
+  .main { padding-block: 0; }
+  .done {
+    padding: 20px 0; background: none;
+    animation: none;
+  }
+  .done__mark { box-shadow: none; animation: none; }
+  .done__summary { border: 1px solid #ccc; box-shadow: none; }
+}
+
+/* ============================================================
+   Enviament robust + modal + resum amb preus
+   ============================================================ */
+
+/* ---- Error d'enviament persistent (amb reintent) ---- */
+.send-error {
+  margin: 18px 0 14px; padding: 16px 18px;
+  background: linear-gradient(135deg, rgba(192,57,43,.08) 0%, rgba(192,57,43,.03) 100%);
+  border: 1px solid rgba(192,57,43,.28); border-left: 4px solid var(--danger);
+  border-radius: var(--radius-sm);
+  animation: rise .3s ease both;
+}
+.send-error__head { display: flex; align-items: center; gap: 8px; }
+.send-error__icon { display: grid; place-items: center; color: var(--danger); flex: 0 0 auto; }
+.send-error__title { font-weight: 800; color: var(--danger); font-size: .98rem; }
+.send-error__body { margin: 8px 0 12px; font-size: .9rem; color: var(--ink-soft); }
+.send-error__retry { padding: 10px 20px; font-size: .92rem; gap: 8px; }
+@media (prefers-color-scheme: dark) {
+  .send-error {
+    background: linear-gradient(135deg, rgba(255,112,112,.1) 0%, rgba(255,112,112,.04) 100%);
+    border-color: rgba(255,112,112,.3);
+  }
+}
+
+/* ---- Modal de confirmacio (substitueix window.confirm) ---- */
+.modal-overlay {
+  position: fixed; inset: 0; z-index: 200;
+  display: grid; place-items: center; padding: 20px;
+  background: rgba(9,14,26,.55);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px);
+  animation: modal-fade .18s ease both;
+}
+.modal-overlay.is-closing { opacity: 0; transition: opacity .16s ease; }
+.modal-overlay.is-closing .modal { transform: translateY(6px) scale(.98); transition: transform .16s ease; }
+.modal {
+  width: 100%; max-width: 420px;
+  background: var(--card); border-radius: calc(var(--radius) + 4px);
+  box-shadow: 0 30px 70px -20px rgba(0,0,0,.5), 0 4px 16px rgba(0,0,0,.2);
+  padding: 26px 24px 22px; text-align: center;
+  animation: modal-pop .24s cubic-bezier(.2,.9,.3,1.2) both;
+}
+.modal__icon {
+  width: 52px; height: 52px; margin: 0 auto 14px;
+  display: grid; place-items: center; border-radius: 16px;
+  background: var(--blue-soft); color: var(--blue);
+}
+.modal__title {
+  font-family: "Anton", sans-serif; text-transform: uppercase; letter-spacing: .03em;
+  font-weight: 400; font-size: 1.25rem; margin: 0 0 8px; color: var(--navy);
+}
+.modal__body { margin: 0 0 20px; font-size: .93rem; color: var(--ink-soft); }
+.modal__body[hidden] { display: none; }
+.modal__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+/* Contingut ric del modal (pas de revisió): resum per jugador amb imports */
+.modal__extra { text-align: left; margin: -6px 0 20px; }
+.modal__extra[hidden] { display: none; }
+.rev {
+  background: var(--paper); border: 1px solid var(--line-ink);
+  border-radius: var(--radius-sm); padding: 4px 14px;
+  max-height: 46vh; overflow-y: auto;
+}
+.rev__child { padding: 11px 0; }
+.rev__child + .rev__child { border-top: 1px solid var(--line-ink); }
+.rev__head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.rev__name { font-weight: 800; color: var(--navy); font-size: .95rem; }
+.rev__amount {
+  font-weight: 800; color: var(--navy); font-size: .95rem;
+  font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.rev__week {
+  display: flex; justify-content: space-between; gap: 12px;
+  font-size: .85rem; color: var(--ink-soft); margin-top: 3px;
+}
+.rev__wprice { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rev__total {
+  display: flex; justify-content: space-between; gap: 12px;
+  padding: 10px 0 11px; border-top: 1px solid var(--line-ink);
+  font-weight: 800; color: var(--navy);
+}
+.rev__email { margin: 12px 2px 0; font-size: .84rem; color: var(--ink-soft); }
+.rev__email strong { color: var(--ink); overflow-wrap: anywhere; }
+.modal__actions .btn { padding: 12px 22px; font-size: .95rem; }
+@keyframes modal-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes modal-pop {
+  from { opacity: 0; transform: translateY(14px) scale(.96); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* ---- Resum d'exit: total destacat + instruccions de pagament ---- */
+.done__grand {
+  display: flex; justify-content: space-between; align-items: baseline;
+  margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-ink);
+  font-weight: 800; color: var(--navy); font-size: 1.02rem;
+}
+.done__grand-amount { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.done__pay {
+  display: flex; align-items: flex-start; gap: 12px; text-align: left;
+  max-width: 460px; margin: -8px auto 26px; padding: 15px 17px;
+  background: linear-gradient(135deg, rgba(31,90,224,.07) 0%, rgba(31,90,224,.02) 100%);
+  border: 1px solid rgba(31,90,224,.18); border-left: 4px solid var(--blue);
+  border-radius: var(--radius-sm);
+}
+.done__pay[hidden] { display: none; }
+.done__pay-icon { display: grid; place-items: center; color: var(--blue); flex: 0 0 auto; margin-top: 2px; }
+.done__pay-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.done__pay-title {
+  font-size: .78rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--blue);
+}
+.done__pay-text { font-size: .92rem; color: var(--ink); white-space: pre-line; overflow-wrap: anywhere; }
+@media (prefers-color-scheme: dark) {
+  .done__pay {
+    background: linear-gradient(135deg, rgba(91,142,255,.1) 0%, rgba(91,142,255,.04) 100%);
+    border-color: rgba(91,142,255,.24);
+  }
+}
+@media print {
+  .done__pay { border: 1px solid #ccc; background: none; }
+}
+.done__whatsapp {
+  text-align: center; max-width: 460px; margin: -8px auto 26px; padding: 16px 18px;
+  background: rgba(37,211,102,.08); border: 1px solid rgba(37,211,102,.28);
+  border-left: 4px solid #25D366; border-radius: var(--radius-sm);
+}
+.done__whatsapp[hidden] { display: none; }
+.done__whatsapp-title { margin: 0 0 6px; font-weight: 800; font-size: .95rem; color: var(--navy); }
+.done__whatsapp-text { margin: 0 0 12px; font-size: .88rem; color: var(--ink-soft); }
+.done__whatsapp-btn {
+  display: inline-block; background: #25D366; color: #fff; text-decoration: none;
+  font-weight: 700; font-size: .92rem; padding: 11px 22px; border-radius: 999px;
+}
+.done__whatsapp-btn:hover { background: #1fb958; }
+@media (prefers-color-scheme: dark) {
+  .done__whatsapp {
+    background: rgba(37,211,102,.1); border-color: rgba(37,211,102,.32);
+  }
+}
+@media print {
+  .done__whatsapp { border: 1px solid #ccc; background: none; }
+  .done__whatsapp-btn { border: 1px solid #25D366; color: #25D366; background: none; }
+}
+
+/* ============================================================
+   Robustesa i micro-UX: honeypot, edat, camp vàlid, places
+   ============================================================ */
+
+/* ---- Honeypot anti-spam: fora de pantalla (no display:none, que els bots
+   espavilats ho detecten), invisible i infocusable per a persones ---- */
+.hp-field {
+  position: absolute !important;
+  left: -9999px; top: 0;
+  width: 1px; height: 1px; overflow: hidden;
+}
+
+/* ---- Edat calculada sota la data de naixement ---- */
+.field__age {
+  margin: 6px 0 0; font-size: .82rem; font-weight: 600; color: #157a4a;
+  display: flex; align-items: center; gap: 7px;
+}
+.field__age::before {
+  content: ""; flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%;
+  background: #22a05a;
+}
+.field__age[hidden] { display: none; }
+.field__age.is-warn { color: #B45309; }
+.field__age.is-warn::before { background: #D97706; }
+
+/* ---- Marca suau de camp vàlid: la vora es calma en un verd suau i un tic fi
+   apareix dins del camp. Sense animacions ni colors cridaners. Els camps de
+   data no porten tic (xocaria amb la icona nativa del calendari); allà el
+   feedback positiu ja el dona la línia d'edat. ---- */
+.field--valid .input,
+.field--valid .textarea {
+  border-color: #A9D3BC;
+}
+.field--valid .input:not([type="date"]) {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2352b788' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  background-size: 14px;
+  padding-right: 40px;
+}
+
+/* ---- Urgència de places: la pastilla verda passa a àmbar quan en queden poques ---- */
+.week__places--low { color: #B45309; background: rgba(217,119,6,.14); }
+.week__places--low::before { background: #D97706; }
+
+@media (prefers-color-scheme: dark) {
+  .field__age { color: #5fd99a; }
+  .field__age::before { background: #4fce8a; }
+  .field__age.is-warn { color: #fbbf24; }
+  .field__age.is-warn::before { background: #f59e0b; }
+  .field--valid .input,
+  .field--valid .textarea { border-color: rgba(74,222,128,.35); }
+  .field--valid .input:not([type="date"]) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234ade80' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='20 6 9 17 4 12'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 13px center;
+    background-size: 14px;
+  }
+  /* Ha de guanyar la regla verda del bloc fosc anterior (va més tard al fitxer) */
+  .child-weeks .week__places--low { color: #fbbf24; background: rgba(217,119,6,.2); }
+  .child-weeks .week__places--low::before { background: #f59e0b; }
+}
+
+/* ---- View Transitions: fosa curta i suau entre vistes (canvi de formulari,
+   enviament → èxit). Només navegadors compatibles; la resta, canvi normal. ---- */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: .28s;
+  animation-timing-function: ease;
+}
+
+/* ---- Mòbil: barres sòlides, sense vidre translúcid ----
+   Al final del fitxer expressament: ha de guanyar els blocs de vidre
+   (@supports + backdrop-filter) de la topbar i la .wizard-nav de més amunt. */
+@media (max-width: 520px) {
+  .topbar {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .wizard-nav::before {
+    background: var(--card);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}

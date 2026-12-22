@@ -1,0 +1,1973 @@
+/* Panell d'administració. Les dades venen de /api/panell; la sessió va en una galeta
+   que aquest codi no pot llegir. La configuració dels campus és a config.js i la
+   pestanya Respostes a respostes.js. */
+import { BLOCS } from "/comu.js";
+
+// Es carreguen quan fan falta: el panell s'obre abans.
+const mostraConfig = (v) => import("/config.js").then((m) => m.mostraConfig(v));
+const obreCampus = (id) => import("/config.js").then((m) => m.obreCampus(id));
+const pintaRespostes = () => import("/respostes.js").then((m) => m.pintaRespostes());
+
+const VIEW_KEY = "panell_vista";  // campus + filtres + ordre desats
+
+// Colors fixos dels grups (vestidors). Els intervals d'edat són configurables.
+const GROUP_HEX = { blau: "#1F5AE0", verd: "#16A34A", taronja: "#D97706", vermell: "#DC2626" };
+const GROUP_LABEL = { blau: "Blau", verd: "Verd", taronja: "Taronja", vermell: "Vermell" };
+const DEFAULT_GROUPS = [
+  { color: "blau", label: "Blau", min: 4, max: 6 },
+  { color: "vermell", label: "Vermell", min: 7, max: 9 },
+  { color: "taronja", label: "Taronja", min: 10, max: 11 },
+  { color: "verd", label: "Verd", min: 12, max: 14 }
+];
+// Ordre de visualització fix dels grups a tot el panell.
+const GROUP_ORDER = ["blau", "vermell", "taronja", "verd"];
+function orderGroups(groups) {
+  return (groups || []).slice().sort((a, b) => {
+    const ia = GROUP_ORDER.indexOf(a.color), ib = GROUP_ORDER.indexOf(b.color);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
+
+// ---- Estat ----
+export const state = {
+  form: "",
+  forms: [],
+  overview: null,
+  list: [],
+  filtered: [],
+  sort: { key: "nom", dir: "asc" },   // per defecte: ordenat per nom A→Z
+  filters: { q: "", week: "", status: [], group: "", swim: "", from: "", to: "" },   // status: múltiple
+  groups: DEFAULT_GROUPS.slice(),
+  groupWeek: "",
+  selected: new Set(),
+  formScope: "active",  // per defecte només dashboard_activo=TRUE · "all" = tots els formularis
+  anullades: [], preguntes: [], correu: null
+};
+
+export const $ = (id) => document.getElementById(id);
+export const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Espai indivisible ( ) entre xifra i €: així el símbol no salta mai de línia.
+export const eur = (n) => {
+  const v = Math.round((Number(n) || 0) * 100) / 100;
+  return `${v.toLocaleString("ca-ES", { minimumFractionDigits: Number.isInteger(v) ? 0 : 2, maximumFractionDigits: 2 })}\u00a0€`;
+};
+const centims = (n) => Math.round((Number(n) || 0) * 100) / 100;
+// Normalitza per cercar: minúscules i sense accents (josé → jose).
+const DIACRITICS = new RegExp("[\\u0300-\\u036f]", "g");
+export const norm = (s) => String(s == null ? "" : s).toLowerCase().normalize("NFD").replace(DIACRITICS, "");
+
+
+function init() {
+  $("login-form").addEventListener("submit", onLogin);
+  $("logout-btn").addEventListener("click", () => logout());
+  $("refresh-btn").addEventListener("click", () => loadAll(true));
+  $("config-btn").addEventListener("click", () => mostraConfig($("config-view").hidden));
+  $("cfg-close").addEventListener("click", () => mostraConfig(false));
+  $("edit-form-btn").addEventListener("click", () => obreCampus(state.form));
+  $("form-select").addEventListener("change", (e) => { state.form = e.target.value; state.selected.clear(); saveView(); loadAll(); });
+  document.querySelectorAll("#form-scope .form-scope__btn").forEach((b) =>
+    b.addEventListener("click", () => setFormScope(b.dataset.scope)));
+  const onSearchInput = (e) => { state.filters.q = e.target.value.toLowerCase(); applyFilters(); };
+  // "input" cobreix l'escriptura normal; "compositionupdate" fa que també cerqui lletra a lletra
+  // amb teclats predictius (Android/Gboard), que d'altra manera no confirmen fins prémer espai.
+  $("search").addEventListener("input", onSearchInput);
+  $("search").addEventListener("compositionupdate", onSearchInput);
+  $("filter-week").addEventListener("change", (e) => { state.filters.week = e.target.value; applyFilters(); });
+  // PC: desplegable d'un sol estat. Escriu el mateix model (array) que les pills.
+  $("filter-status-sel").addEventListener("change", (e) => {
+    state.filters.status = e.target.value ? [e.target.value] : [];
+    syncFilterInputs();
+    applyFilters();
+  });
+  // Mòbil: pills de multi-selecció.
+  document.querySelectorAll("#filter-status .status-chip").forEach((b) =>
+    b.addEventListener("click", () => {
+      const arr = state.filters.status;
+      const i = arr.indexOf(b.dataset.status);
+      if (i >= 0) arr.splice(i, 1); else arr.push(b.dataset.status);
+      syncFilterInputs();
+      applyFilters();
+    }));
+  $("filter-group").addEventListener("change", (e) => { state.filters.group = e.target.value; applyFilters(); });
+  $("filter-swim").addEventListener("change", (e) => { state.filters.swim = e.target.value; applyFilters(); });
+  $("filter-from").addEventListener("change", (e) => { state.filters.from = e.target.value; applyFilters(); });
+  $("filter-to").addEventListener("change", (e) => { state.filters.to = e.target.value; applyFilters(); });
+  $("clear-filters").addEventListener("click", clearFilters);
+  $("filters-toggle").addEventListener("click", toggleFiltersPanel);
+  $("export-btn").addEventListener("click", () => exportCsv());
+  $("emails-btn").addEventListener("click", exportEmails);
+  $("groups-print-btn").addEventListener("click", printRosters);
+  $("compare-btn").addEventListener("click", loadComparison);
+  $("check-all").addEventListener("change", (e) => toggleSelectAll(e.target.checked));
+  $("bulk-bar").querySelectorAll("[data-bulk]").forEach((b) =>
+    b.addEventListener("click", () => bulkAction(b.dataset.bulk)));
+  $("tabbar").querySelectorAll(".tabbar__btn").forEach((b) =>
+    b.addEventListener("click", () => setMobileView(b.dataset.view)));
+  const vnav = $("viewnav");
+  if (vnav) vnav.querySelectorAll(".viewnav__btn").forEach((b) =>
+    b.addEventListener("click", () => setMobileView(b.dataset.view)));
+  setMobileView("resum");
+  $("drawer-close").addEventListener("click", closeDrawer);
+  $("drawer-backdrop").addEventListener("click", closeDrawer);
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeDrawer(); });
+  document.querySelectorAll(".dtable th[data-sort]").forEach((th) =>
+    th.addEventListener("click", () => toggleSort(th.dataset.sort)));
+
+  enter();
+}
+
+// Canvia quina secció del panell es veu (resum / grups / inscrits). El mateix mecanisme
+// serveix a escriptori (selector .viewnav) i a mòbil (barra inferior .tabbar): totes dues
+// criden aquesta funció, que fixa #dash[data-view] i sincronitza els dos jocs de botons.
+export function setMobileView(view) {
+  const dash = $("dash");
+  if (!dash) return;
+  dash.dataset.view = view;
+  document.querySelectorAll("#tabbar .tabbar__btn, #viewnav .viewnav__btn").forEach((b) => {
+    const on = b.dataset.view === view;
+    b.classList.toggle("is-active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  });
+  if (view === "respostes" && state.overview) pintaRespostes();
+  window.scrollTo({ top: 0 });
+}
+
+// Desa/recupera la vista (formulari + filtres + ordre) perquè un refresc no la perdi.
+function saveView() {
+  try { sessionStorage.setItem(VIEW_KEY, JSON.stringify({ form: state.form, formScope: state.formScope, filters: state.filters, sort: state.sort })); } catch (_) {}
+}
+function restoreView() {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(VIEW_KEY) || "null");
+    if (!v) return;
+    if (v.formScope === "active" || v.formScope === "all") state.formScope = v.formScope;
+    if (v.filters) state.filters = Object.assign({ q: "", week: "", status: [], group: "", swim: "", from: "", to: "" }, v.filters);
+    // Compatibilitat amb vistes desades quan l'estat era un sol valor (string).
+    if (typeof state.filters.status === "string") state.filters.status = state.filters.status ? [state.filters.status] : [];
+    if (!Array.isArray(state.filters.status)) state.filters.status = [];
+    if (v.sort && v.sort.key) state.sort = v.sort;
+    if (v.form && state.forms.some((f) => f.id === v.form)) state.form = v.form;
+  } catch (_) {}
+}
+
+// Formularis visibles al selector segons l'àmbit triat ("tots" o "només actius").
+// Al dashboard, "actiu" es controla amb el camp "dashboard_activo" (independent de "habilitado",
+// que regeix el formulari públic). Si el backend no l'envia, caiem a "habilitado".
+function visibleForms() {
+  if (state.formScope === "active") {
+    const act = state.forms.filter((f) => (f.dashboardActiu != null ? f.dashboardActiu : f.habilitado) !== false);
+    return act.length ? act : state.forms;   // si no n'hi ha cap d'actiu, mostra'ls tots
+  }
+  return state.forms;
+}
+function renderFormScope() {
+  document.querySelectorAll("#form-scope .form-scope__btn").forEach((b) =>
+    b.classList.toggle("is-active", b.dataset.scope === state.formScope));
+}
+function setFormScope(scope) {
+  if (scope !== "all" && scope !== "active") return;
+  if (scope === state.formScope) return;
+  state.formScope = scope;
+  renderFormScope();
+  renderFormSelect();
+  saveView();
+  const vis = visibleForms();
+  // Si el formulari obert ja no és visible amb el nou àmbit, en triem el primer.
+  if (!vis.some((f) => f.id === state.form)) {
+    state.form = vis[0] ? vis[0].id : "";
+    $("form-select").value = state.form;
+    state.selected.clear();
+    saveView();
+    loadAll();
+  } else {
+    $("form-select").value = state.form;
+  }
+}
+
+// ---- API ----
+// Comptador de peticions en curs: mentre n'hi hagi alguna, l'overlay de càrrega bloqueja tota
+// interacció amb el panell (evita que, mentre es desa un canvi, es pugui clicar cap altra cosa
+// i acabar amb l'estat desincronitzat o dues accions trepitjant-se).
+let _busyCount = 0;
+function busyStart() {
+  _busyCount++;
+  const el = $("busy-overlay");
+  if (el) el.hidden = false;
+}
+function busyEnd() {
+  _busyCount = Math.max(0, _busyCount - 1);
+  if (_busyCount === 0) { const el = $("busy-overlay"); if (el) el.hidden = true; }
+}
+export async function api(action, extra) {
+  busyStart();
+  try {
+    let res;
+    try {
+      res = await fetch("/api/panell", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(Object.assign({ action, form: state.form }, extra || {}))
+      });
+    } catch (_) { throw new Error("no hi ha connexió. Torna-ho a provar."); }
+    const out = await res.json().catch(() => ({}));
+    if (!out.ok) {
+      if (out.error === "unauthorized" && action !== "admin_login" && !$("app").hidden) logout(true);
+      throw Object.assign(new Error(out.error || "el servidor no ha respost bé."), { motiu: out.motiu });
+    }
+    return out;
+  } finally {
+    busyEnd();
+  }
+}
+
+// ---- Login ----
+async function onLogin(e) {
+  e.preventDefault();
+  const pin = $("pin").value;
+  if (!pin) return;
+  const btn = $("login-btn"); btn.classList.add("is-loading"); btn.disabled = true;
+  $("login-note").textContent = "";
+  try {
+    const out = await api("admin_login", { pin });
+    state.forms = out.forms; posaNom(out.settings);
+    enter();
+  } catch (err) {
+    $("login-note").textContent = err.message === "locked"
+      ? "Massa intents fallits. Espera 15 minuts i torna-ho a provar."
+      : err.message === "unauthorized"
+        ? "Contrasenya incorrecta. Torna-ho a provar."
+        : "No s'ha pogut entrar: " + err.message;
+    $("pin").select();
+  } finally {
+    btn.classList.remove("is-loading"); btn.disabled = false;
+  }
+}
+
+const posaNom = (a) => { if (a && a.nombre_campus) document.querySelectorAll("[data-camp-name]").forEach((n) => (n.textContent = a.nombre_campus)); };
+
+async function enter() {
+  if (!state.forms.length) {
+    try { const out = await api("admin_session"); state.forms = out.forms; posaNom(out.settings); }
+    catch (err) { $("login").hidden = false; $("pin").focus(); if (err.message !== "unauthorized") $("login-note").textContent = "No s'ha pogut connectar: " + err.message; return; }
+  }
+  $("login").hidden = true;
+  $("app").hidden = false;
+  restoreView();
+  renderFormScope();
+  renderFormSelect();
+  const vis = visibleForms();
+  if (!state.form || !vis.some((f) => f.id === state.form)) {
+    state.form = vis[0] ? vis[0].id : "";
+  }
+  $("form-select").value = state.form;
+  syncFilterInputs();
+  loadAll();
+}
+
+// Posa els controls de filtre d'acord amb l'estat (en restaurar la vista o netejar).
+function syncFilterInputs() {
+  $("search").value = state.filters.q || "";
+  const st = Array.isArray(state.filters.status) ? state.filters.status : [];
+  document.querySelectorAll("#filter-status .status-chip").forEach((b) =>
+    b.classList.toggle("is-active", st.includes(b.dataset.status)));
+  const stSel = $("filter-status-sel");
+  if (stSel) stSel.value = st.length === 1 ? st[0] : "";   // el desplegable (PC) mostra un sol valor
+  $("filter-swim").value = state.filters.swim || "";
+  $("filter-from").value = state.filters.from || "";
+  $("filter-to").value = state.filters.to || "";
+  // week i group depenen de les dades carregades; es posen a renderWeekFilter/renderGroupFilter.
+}
+
+async function logout(caducada) {
+  if (caducada !== true) await api("admin_logout").catch(() => {});
+  // Es recarrega la pàgina: no queda cap dada de cap família a la memòria del navegador.
+  sessionStorage.removeItem(VIEW_KEY);
+  location.reload();
+}
+
+export function renderFormSelect() {
+  const sel = $("form-select");
+  sel.innerHTML = visibleForms().map((f) => `<option value="${esc(f.id)}">${esc(f.nombre || f.id)}</option>`).join("");
+}
+
+// ---- Càrrega de dades ----
+export async function loadAll(spin) {
+  const btn = $("refresh-btn");
+  if (spin) btn.classList.add("is-spinning");
+  renderKpisSkeleton();
+  try {
+    const out = await api("admin_data");
+    const ov = out.overview, list = out.list.map(desplega);
+    state.anullades = out.anullades.map(desplega);
+    state.preguntes = out.preguntes; state.correu = out.correu;
+    state.forms = out.forms;
+    renderFormScope(); renderFormSelect(); $("form-select").value = state.form;
+    pintaAvisCorreu();
+    state.overview = ov;
+    state.list = list;
+    state.filtered = list.slice();
+    // Treu de la selecció els ID que ja no existeixen (canvi de formulari/refresc).
+    const ids = new Set(list.map((r) => r.id));
+    state.selected.forEach((id) => { if (!ids.has(id)) state.selected.delete(id); });
+    state.groups = orderGroups(ov.groups.map((g) => ({ ...g, label: GROUP_LABEL[g.color] || g.color })));
+    const cbox = $("compare-box"); if (cbox) { cbox.hidden = true; cbox.innerHTML = ""; cbox.dataset.loaded = ""; }
+    renderOverview();
+    renderWeekFilter();
+    renderGroupFilter();
+    applyFilters();
+    renderGroups();
+    if ($("dash").dataset.view === "respostes") pintaRespostes();
+  } catch (err) {
+    if (err.message === "unauthorized") return;
+    toast("No s'han pogut carregar les dades: " + err.message, true);
+  } finally {
+    setTimeout(() => btn.classList.remove("is-spinning"), 400);
+  }
+}
+
+// Les respostes arriben com a text i es despleguen aquí.
+function desplega(r) {
+  r.detall = JSON.parse(r.respostes || "[]").filter((x) => x.tipus !== "nota")
+    .map((x) => ({ id: x.id, tipo: x.tipus, opciones: x.opcions || [], label: x.etiqueta, value: x.valor, bloc: x.bloc, grup: BLOCS[x.bloc] || "Altres" }));
+  delete r.respostes;
+  return r;
+}
+
+function pintaAvisCorreu() {
+  const c = state.correu || {}, e = $("avis-correu");
+  const n = (c.errors || 0), p = c.pendents || 0;
+  let t = "";
+  if (!c.configurat) t = `Els correus encara no estan connectats${p ? ` (${p} esperant)` : ""}. Les inscripcions es guarden igual.`;
+  else if (n) t = `${n} ${n === 1 ? "correu no ha pogut" : "correus no han pogut"} sortir${c.motiu ? `: ${c.motiu}` : ""}.`;
+  e.hidden = !t;
+  e.innerHTML = t ? `<span>${esc(t)}</span>${c.configurat && n ? '<button class="btn btn--ghost btn--sm" id="reintenta-correus">Torna-ho a provar</button>' : ""}` : "";
+  const b = $("reintenta-correus");
+  if (b) b.addEventListener("click", async () => {
+    try { await api("correus_reintenta"); toast("S'estan tornant a enviar."); setTimeout(() => loadAll(), 4000); }
+    catch (err) { toast("No s'ha pogut: " + err.message, true); }
+  });
+}
+
+/* ============================================================
+   RENDER — KPIs
+   ============================================================ */
+function renderKpisSkeleton() {
+  $("kpis").innerHTML = Array.from({ length: 4 }, () =>
+    `<div class="kpi"><div class="kpi__icon sk" style="background:var(--line-soft)"></div><div class="sk" style="height:30px;width:60%;margin-bottom:8px"></div><div class="sk" style="height:12px;width:80%"></div></div>`
+  ).join("");
+}
+
+const ICONS = {
+  players: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/></svg>',
+  family: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-3-3.87"/><path d="M4 21v-2a4 4 0 0 1 3-3.87"/><circle cx="12" cy="7" r="4"/></svg>',
+  euro: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17.2 7a6 7 0 1 0 0 10"/><path d="M13 10H5"/><path d="M13 14H5"/></svg>',
+  clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>'
+};
+
+function renderOverview() {
+  renderKpis(true);
+  renderOccupancy();
+  renderTimeline();
+  renderPayments();
+  renderAges();
+  renderDiscounts();
+  renderInsights();
+}
+
+// animate=true → compte enrere des de 0 (càrrega inicial); false → valor directe
+// (actualitzacions, p. ex. en marcar pagat, sense reanimar tot el dashboard).
+function renderKpis(animate) {
+  const k = state.overview.kpis;
+  const cards = [
+    { icon: ICONS.players, value: k.jugadors, label: "Jugadors/es inscrits", sub: `${k.enviaments} inscripcions enviades`, accent: "#1F5AE0", soft: "#E5EDFC" },
+    { icon: ICONS.family, value: k.families, label: "Famílies", sub: `${k.preu_mitja ? eur(k.preu_mitja) + " de mitjana" : ""}`, accent: "#7C3AED", soft: "#EDE7FB" },
+    { icon: ICONS.euro, value: k.ingressos_total, unit: "€", label: "Ingressos totals", sub: `${eur(k.ingressos_cobrats)} cobrats`, accent: "#16A34A", soft: "#DCFCE7", money: true },
+    { icon: ICONS.clock, value: k.ingressos_pendents, unit: "€", label: "Pendents de cobrar", sub: `${state.overview.payments.Pendent} pendents${state.overview.payments.Parcial ? " · " + state.overview.payments.Parcial + " parcials" : ""}`, accent: "#D97706", soft: "#FEF3C7", money: true }
+  ];
+  $("kpis").innerHTML = cards.map((c) => {
+    const shown = animate ? "0" : (c.money ? Math.round(c.value).toLocaleString("ca-ES") : Math.round(c.value));
+    return `
+    <div class="kpi" style="--accent:${c.accent};--accent-soft:${c.soft}">
+      <div class="kpi__icon">${c.icon}</div>
+      <div class="kpi__value" data-count="${c.value}" data-money="${c.money ? 1 : 0}">${shown}${c.unit ? `<span class="unit">${c.unit}</span>` : ""}</div>
+      <div class="kpi__label">${esc(c.label)}</div>
+      <div class="kpi__sub">${esc(c.sub)}</div>
+    </div>`;
+  }).join("");
+  if (animate) document.querySelectorAll(".kpi__value[data-count]").forEach((el) => countUp(el));
+}
+
+function countUp(el) {
+  const target = Number(el.dataset.count) || 0;
+  const money = el.dataset.money === "1";
+  const unit = el.querySelector(".unit");
+  const dur = 750, t0 = performance.now();
+  const fmt = (v) => money ? Math.round(v).toLocaleString("ca-ES") : Math.round(v);
+  function frame(t) {
+    const p = Math.min(1, (t - t0) / dur);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.firstChild.textContent = fmt(target * eased);
+    if (unit) el.appendChild(unit);
+    if (p < 1) requestAnimationFrame(frame);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ============================================================
+   RENDER — Ocupació per setmana
+   ============================================================ */
+function renderOccupancy() {
+  const weeks = state.overview.weeks || [];
+  const groups = state.groups || DEFAULT_GROUPS;
+  const box = $("chart-occupancy");
+  if (!weeks.length) { box.innerHTML = '<p class="card__hint">Sense setmanes configurades.</p>'; $("occ-hint").textContent = ""; return; }
+  const totalInscrits = weeks.reduce((s, w) => s + w.inscrits, 0);
+  $("occ-hint").textContent = `${totalInscrits} places ocupades`;
+
+  const legend = `<div class="occ-legend">` + groups.map((g) =>
+    `<span class="occ-leg"><span class="occ-leg__dot" style="background:${GROUP_HEX[g.color] || "#94A8C9"}"></span>${esc(g.label)}</span>`
+  ).join("") + `</div>`;
+
+  const rows = weeks.map((w) => {
+    const hasLimit = w.plazas != null;
+    const kids = state.list.filter((r) => (r.weekIds || []).includes(w.id));
+    const inscrits = kids.length || w.inscrits;
+    const counts = {}; groups.forEach((g) => (counts[g.color] = 0));
+    kids.forEach((r) => { const c = groupColorOf(r, w.id); counts[c] = (counts[c] || 0) + 1; });
+    const pct = hasLimit && w.plazas > 0 ? Math.min(100, Math.round((inscrits / w.plazas) * 100)) : 0;
+    // Base de càlcul de l'amplada: places (si n'hi ha) o el total d'inscrits.
+    const basis = hasLimit && w.plazas > 0 ? w.plazas : (inscrits || 1);
+    const segs = groups.map((g) => {
+      const cnt = counts[g.color] || 0;
+      if (!cnt) return "";
+      const wdt = Math.min(100, (cnt / basis) * 100);
+      return `<span class="occ__seg" data-w="${wdt.toFixed(2)}" style="background:${GROUP_HEX[g.color] || "#94A8C9"}" title="${esc(g.label)}: ${cnt}"></span>`;
+    }).join("");
+    const countTxt = hasLimit ? `<b>${inscrits}</b> / ${w.plazas}` : `<b>${inscrits}</b> inscrits`;
+    return `<div class="occ__row">
+      <div class="occ__top">
+        <span><span class="occ__name">${esc(w.etiqueta || w.id)}</span> <span class="occ__dates">${esc(w.fechas || "")}</span></span>
+        <span class="occ__count">${countTxt}${hasLimit ? ` · ${pct}%` : ""}</span>
+      </div>
+      <div class="occ__track">${segs}</div>
+    </div>`;
+  }).join("");
+
+  box.innerHTML = legend + rows;
+  requestAnimationFrame(() => box.querySelectorAll(".occ__seg").forEach((s) => (s.style.width = s.dataset.w + "%")));
+}
+
+/* ============================================================
+   RENDER — Inscripcions per dia (area chart SVG)
+   ============================================================ */
+// Recompte d'inscripcions per dia a partir d'un conjunt de files (respecta els filtres).
+function computePerDay(rows) {
+  const m = {};
+  (rows || []).forEach((r) => { if (r.ts) m[r.ts] = (m[r.ts] || 0) + 1; });
+  return Object.keys(m).sort().map((k) => ({ date: k, count: m[k] }));
+}
+
+function renderTimeline() {
+  // Es calcula sobre les files filtrades perquè el rang de dates i la resta de
+  // filtres es reflecteixin a la corba (no sobre l'agregat fix del servidor).
+  const data = computePerDay(state.filtered && state.filtered.length ? state.filtered : state.list);
+  const box = $("chart-timeline");
+  if (data.length < 2) {
+    box.innerHTML = `<p class="card__hint" style="padding:20px 0">${data.length ? "Cal més d'un dia amb inscripcions per dibuixar la tendència." : "Encara no hi ha inscripcions."}</p>`;
+    $("timeline-hint").textContent = "";
+    return;
+  }
+  const W = 680, H = 200, padL = 28, padR = 12, padT = 14, padB = 26;
+  const max = Math.max(...data.map((d) => d.count), 1);
+  const innerW = W - padL - padR, innerH = H - padT - padB;
+  const x = (i) => padL + (innerW * i) / (data.length - 1);
+  const y = (v) => padT + innerH - (innerH * v) / max;
+
+  const pts = data.map((d, i) => [x(i), y(d.count)]);
+  const line = pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ");
+  const area = `M${padL} ${padT + innerH} ` + pts.map((p) => `L${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join(" ") + ` L${(padL + innerW).toFixed(1)} ${padT + innerH} Z`;
+
+  const yTicks = [0, Math.ceil(max / 2), max].filter((v, i, a) => a.indexOf(v) === i);
+  const gridLines = yTicks.map((v) => `<line class="grid-line" x1="${padL}" y1="${y(v)}" x2="${W - padR}" y2="${y(v)}"/><text class="axis-label" x="0" y="${y(v) + 3}">${v}</text>`).join("");
+  const everyN = Math.ceil(data.length / 6);
+  const xLabels = data.map((d, i) => (i % everyN === 0 || i === data.length - 1)
+    ? `<text class="axis-label" x="${x(i)}" y="${H - 6}" text-anchor="middle">${fmtDayShort(d.date)}</text>` : "").join("");
+  const dots = pts.map((p, i) => i % everyN === 0 || i === pts.length - 1 ? `<circle class="area-dot" cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="3.5"/>` : "").join("");
+
+  $("timeline-hint").textContent = `pic de ${max} en un dia`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img">
+    <defs><linearGradient id="areaGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1F5AE0" stop-opacity=".28"/>
+      <stop offset="100%" stop-color="#1F5AE0" stop-opacity="0"/>
+    </linearGradient></defs>
+    ${gridLines}
+    <path class="area-fill" d="${area}"/>
+    <path class="area-line" d="${line}"/>
+    ${dots}${xLabels}
+  </svg>`;
+}
+function fmtDayShort(iso) {
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return iso;
+  return `${m[3]}/${m[2]}`;
+}
+
+/* ============================================================
+   RENDER — Pagaments (donut)
+   ============================================================ */
+function renderPayments() {
+  const p = state.overview.payments || { Pagat: 0, Parcial: 0, Pendent: 0 };
+  const total = (p.Pagat || 0) + (p.Parcial || 0) + (p.Pendent || 0);
+  const segs = [
+    { name: "Pagat", val: p.Pagat || 0, color: "#16A34A" },
+    { name: "Parcial", val: p.Parcial || 0, color: "#1F5AE0" },
+    { name: "Pendent", val: p.Pendent || 0, color: "#D97706" }
+  ];
+  const r = 52, c = 2 * Math.PI * r, cx = 70, cy = 70;
+  let offset = 0;
+  const circles = total === 0
+    ? `<circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="#EEF3FB" stroke-width="18"/>`
+    : segs.filter((s) => s.val > 0).map((s) => {
+        const len = (s.val / total) * c;
+        const el = `<circle class="donut__seg" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${s.color}" stroke-width="18" stroke-dasharray="${len.toFixed(2)} ${(c - len).toFixed(2)}" stroke-dashoffset="${(-offset).toFixed(2)}" stroke-linecap="butt"/>`;
+        offset += len;
+        return el;
+      }).join("");
+  // El centre mostra el % d'INGRESSOS cobrats (no de fitxes), més útil amb pagaments parcials.
+  const k = state.overview.kpis || {};
+  const pctPaid = k.ingressos_total ? Math.round((k.ingressos_cobrats / k.ingressos_total) * 100) : 0;
+  $("chart-payments").innerHTML = `<div class="donut"><svg width="140" height="140" viewBox="0 0 140 140">
+    ${circles}
+    <g transform="rotate(90 70 70)"><text class="donut__center" x="70" y="70" text-anchor="middle" font-size="26" fill="#0E2A63">${pctPaid}%</text>
+    <text x="70" y="90" text-anchor="middle" font-size="11" fill="#5A6B86">cobrat</text></g>
+  </svg></div>`;
+  $("legend-payments").innerHTML = segs.map((s) =>
+    `<li><span class="legend__dot" style="background:${s.color}"></span><span class="legend__name">${s.name}</span><span class="legend__val">${s.val}</span></li>`
+  ).join("");
+}
+
+/* ============================================================
+   RENDER — Edats (bar chart)
+   ============================================================ */
+function renderAges() {
+  const ages = state.overview.ages || [];
+  const box = $("chart-ages");
+  if (!ages.length) { box.innerHTML = '<p class="card__hint">Sense dades d\'edat.</p>'; return; }
+  const max = Math.max(...ages.map((a) => a.count), 1);
+  // Cada barra es pinta amb el color del grup que correspon a aquella edat.
+  box.innerHTML = ages.map((a) => {
+    const hex = GROUP_HEX[autoGroupColor(a.age)] || "#1F5AE0";
+    return `<div class="chart-bars__col">
+      <div class="chart-bars__bar" data-h="${Math.round((a.count / max) * 100)}" style="background:${hex}"><span class="chart-bars__val">${a.count}</span></div>
+      <span class="chart-bars__lbl">${a.age}</span>
+    </div>`;
+  }).join("");
+  requestAnimationFrame(() => box.querySelectorAll(".chart-bars__bar").forEach((b) => (b.style.height = b.dataset.h + "%")));
+}
+
+/* ============================================================
+   RENDER — Descomptes
+   ============================================================ */
+function renderDiscounts() {
+  const d = state.overview.discounts || {};
+  const items = [
+    { lbl: "C.P. Riudebitlles", val: d.rdb || 0 },
+    { lbl: "Família nombrosa", val: d.fn || 0 },
+    { lbl: "2n germà/na", val: d.germa || 0 },
+    { lbl: "Tarifa general", val: d.cap || 0 }
+  ];
+  $("chart-discounts").innerHTML = items.map((i) =>
+    `<div class="stat-chip"><span class="stat-chip__val">${i.val}</span><span class="stat-chip__lbl">${esc(i.lbl)}</span></div>`
+  ).join("");
+}
+
+/* ============================================================
+   RENDER — Grups i vestidors
+   ============================================================ */
+// Color de grup automàtic segons l'edat (intervals configurables).
+function autoGroupColor(age) {
+  const groups = state.groups || DEFAULT_GROUPS;
+  if (age === "" || age == null || isNaN(age)) return groups[0] ? groups[0].color : "";
+  for (const g of groups) if (age >= g.min && age <= g.max) return g.color;
+  const sorted = groups.slice().sort((a, b) => a.min - b.min);
+  return age < sorted[0].min ? sorted[0].color : sorted[sorted.length - 1].color;
+}
+// Color efectiu d'un nen/a en una setmana: excepció manual o automàtic per edat.
+// Si l'excepció desada apunta a un color que ja no és cap grup configurat, l'ignorem i tornem
+// a l'automàtic, perquè la fitxa sempre caigui en una columna existent (si no, desapareixeria).
+export function groupColorOf(row, week) {
+  const manual = row.grups && row.grups[week];
+  if (manual) {
+    const groups = state.groups || DEFAULT_GROUPS;
+    if (groups.some((g) => g.color === manual)) return manual;
+  }
+  return autoGroupColor(Number(row.edat));
+}
+
+function renderGroups() {
+  const weeks = (state.overview && state.overview.weeks) || [];
+  const tabs = $("groups-week-tabs");
+  const board = $("groups-board");
+  if (!weeks.length) { tabs.innerHTML = ""; board.innerHTML = '<p class="card__hint">Sense setmanes configurades.</p>'; return; }
+  if (!state.groupWeek || !weeks.some((w) => w.id === state.groupWeek)) state.groupWeek = weeks[0].id;
+  tabs.innerHTML = weeks.map((w) =>
+    `<button class="week-tab${w.id === state.groupWeek ? " is-active" : ""}" data-week="${esc(w.id)}">${esc(w.etiqueta || w.id)}</button>`
+  ).join("");
+  tabs.querySelectorAll("[data-week]").forEach((b) =>
+    b.addEventListener("click", () => { state.groupWeek = b.dataset.week; renderGroups(); }));
+  renderGroupsBoard();
+}
+
+function renderGroupsBoard() {
+  const week = state.groupWeek;
+  const groups = state.groups || DEFAULT_GROUPS;
+  const kids = state.list.filter((r) => (r.weekIds || []).includes(week));
+  const byColor = {}; groups.forEach((g) => (byColor[g.color] = []));
+  kids.forEach((r) => { const c = groupColorOf(r, week); (byColor[c] = byColor[c] || []).push(r); });
+
+  $("groups-board").innerHTML = groups.map((g) => {
+    const list = (byColor[g.color] || []).slice().sort((a, b) => (a.nom || "").localeCompare(b.nom || ""));
+    const hex = GROUP_HEX[g.color] || "#64748B";
+    const chips = list.map((r) => {
+      // El camp de grup sempre està desat; considerem "mogut manualment" només si difereix
+      // del grup que li tocaria per edat.
+      const manual = !!(r.grups && r.grups[week]) && r.grups[week] !== autoGroupColor(Number(r.edat));
+      const noSwim = r.sapNedar && !/^(s|y|1|tru|ok)/i.test(String(r.sapNedar).trim());
+      // 🐠 a l'esquerra del nom (si no sap nedar) i l'edat sempre a la dreta.
+      const ns = noSwim ? '<span class="gchip__noswim" title="No sap nedar">🐠</span>' : "";
+      // Marca discreta (un punt del color del grup) per als moguts manualment.
+      const mk = manual ? '<span class="gchip__moved" title="Mogut manualment"></span>' : "";
+      // Identifiquem la fitxa per la fila del full (data-row), que és única, i NO per l'ID:
+      // dos germans poden compartir ID (mateixa inscripció / mateix mil·lisegon) i això feia
+      // que moure'n un mogués sempre l'altre, de manera que no es podien posar al mateix grup.
+      // Es mou només arrossegant (ratolí, llapis o dit); ja no hi ha selector de color.
+      return `<div class="gchip${manual ? " gchip--manual" : ""}" data-row="${esc(String(r.row))}" title="${manual ? "Mogut manualment · arrossega per moure" : "Assignat per edat · arrossega per moure"}">
+        ${mk}${ns}
+        <span class="gchip__name" title="${esc(r.nom || "")}">${esc(r.nom || "—")}</span>
+        <span class="gchip__age">${r.edat !== "" ? r.edat + "a" : ""}</span>
+        <span class="gchip__grip" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/></svg></span>
+      </div>`;
+    }).join("");
+    const noSwimCount = list.filter((r) => r.sapNedar && !/^(s|y|1|tru|ok)/i.test(String(r.sapNedar).trim())).length;
+    const medBadge = noSwimCount ? `<span class="gcol__med" title="No saben nedar">🐠 ${noSwimCount}</span>` : "";
+    return `<div class="gcol" data-color="${esc(g.color)}" style="--gc:${hex}">
+      <div class="gcol__head"><span class="gcol__dot"></span><span class="gcol__name">${esc(g.label)}</span><span class="gcol__count">${list.length}</span></div>
+      <div class="gcol__range"><span>${g.min}–${g.max} anys</span>${medBadge}</div>
+      <div class="gcol__list">${chips || '<p class="gcol__empty">Cap nen/a</p>'}</div>
+    </div>`;
+  }).join("");
+
+  const board = $("groups-board");
+  // Arrossegar fitxes entre columnes (ratolí, llapis o dit).
+  board.querySelectorAll("[data-row]").forEach((chip) =>
+    chip.addEventListener("pointerdown", (e) => onChipPointerDown(e, chip)));
+}
+
+// rowNum identifica la fila del full (única). Resolem la inscripció per fila, no per ID,
+// perquè germans amb el mateix ID no es trepitgin entre ells.
+async function setGroup(rowNum, week, color) {
+  const row = state.list.find((r) => String(r.row) === String(rowNum));
+  if (!row) return;
+  row.grups = row.grups || {};
+  // Estat anterior i nou per a aquesta setmana. Una assignació manual SEMPRE es desa com a
+  // excepció explícita (per a qualsevol color), encara que coincideixi amb el grup automàtic
+  // per edat. Abans, si el color de destí era l'automàtic no es desava res, i això feia que
+  // moure un nen/a a un grup que ja era el seu per edat (p. ex. el vermell, 7–9 anys) no
+  // quedés mai guardat. Només es treu l'excepció si no arriba cap color.
+  const prev = row.grups[week] || "";
+  const next = color || "";
+  if (prev === next) return;
+  if (next) row.grups[week] = next; else delete row.grups[week];
+  renderGroupsBoard(); renderOccupancy(); renderTable(); // actualització optimista
+  // Enviem la fila (row) perquè el servidor escrigui a la fila exacta; l'id va com a verificació.
+  try { await api("admin_set_group", { row: row.row, week, color }); }
+  catch (err) { toast("No s'ha pogut moure: " + err.message, true); loadAll(); }
+}
+
+/* ---------- Arrossegar per moure de grup (drag & drop) ----------
+   Funciona amb ratolí, llapis o dit. Les fitxes tenen touch-action:none (via CSS) perquè
+   el gest d'arrossegar no faci desplaçar la pàgina. Mentre s'arrossega, la columna sota el
+   punter es marca amb un contorn discontinu; en deixar-la anar, el contorn desapareix. */
+let _chipDrag = null;
+function onChipPointerDown(e, chip) {
+  if (e.button != null && e.button !== 0) return;   // només botó principal
+  const rowNum = chip.dataset.row;
+  if (!rowNum) return;
+  const rect = chip.getBoundingClientRect();
+  _chipDrag = {
+    rowNum, chip, ghost: null, targetCol: null, moved: false,
+    startX: e.clientX, startY: e.clientY,
+    offX: e.clientX - rect.left, offY: e.clientY - rect.top, width: rect.width
+  };
+  window.addEventListener("pointermove", onChipPointerMove);
+  window.addEventListener("pointerup", onChipPointerUp, { once: true });
+  window.addEventListener("pointercancel", onChipPointerUp, { once: true });
+}
+function onChipPointerMove(e) {
+  const d = _chipDrag; if (!d) return;
+  if (!d.moved) {
+    // Llindar: distingeix un clic d'un arrossegament real.
+    if (Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 5) return;
+    d.moved = true;
+    const ghost = d.chip.cloneNode(true);
+    ghost.classList.add("gchip--ghost");
+    ghost.style.width = d.width + "px";
+    const srcCol = d.chip.closest(".gcol");
+    if (srcCol) ghost.style.setProperty("--gc", getComputedStyle(srcCol).getPropertyValue("--gc"));
+    document.body.appendChild(ghost);
+    d.ghost = ghost;
+    d.chip.classList.add("gchip--dragging");
+    document.body.classList.add("is-dragging-chip");
+  }
+  e.preventDefault();
+  d.ghost.style.left = (e.clientX - d.offX) + "px";
+  d.ghost.style.top = (e.clientY - d.offY) + "px";
+  const under = document.elementFromPoint(e.clientX, e.clientY);
+  const col = under && under.closest(".gcol");
+  if (d.targetCol && d.targetCol !== col) d.targetCol.classList.remove("gcol--drop");
+  if (col) col.classList.add("gcol--drop");
+  d.targetCol = col;
+}
+function onChipPointerUp() {
+  window.removeEventListener("pointermove", onChipPointerMove);
+  window.removeEventListener("pointerup", onChipPointerUp);
+  window.removeEventListener("pointercancel", onChipPointerUp);
+  const d = _chipDrag; _chipDrag = null;
+  if (!d) return;
+  document.body.classList.remove("is-dragging-chip");
+  if (d.ghost) d.ghost.remove();
+  d.chip.classList.remove("gchip--dragging");
+  if (d.targetCol) {
+    d.targetCol.classList.remove("gcol--drop");   // treu el contorn discontinu un cop deixat anar
+    if (d.moved && d.targetCol.dataset.color) setGroup(d.rowNum, state.groupWeek, d.targetCol.dataset.color);
+  }
+}
+
+
+/* ============================================================
+   RENDER — Taula
+   ============================================================ */
+function renderWeekFilter() {
+  const weeks = state.overview.weeks || [];
+  const sel = $("filter-week");
+  sel.innerHTML = `<option value="">Totes les setmanes</option>` +
+    weeks.map((w) => `<option value="${esc(w.id)}">${esc(w.etiqueta || w.id)}</option>`).join("");
+  // Si la setmana filtrada ja no existeix (canvi de formulari), netegem el filtre
+  // perquè el desplegable i l'estat no quedin desincronitzats.
+  if (state.filters.week && !weeks.some((w) => w.id === state.filters.week)) state.filters.week = "";
+  sel.value = state.filters.week;
+}
+
+function renderGroupFilter() {
+  const groups = state.groups || DEFAULT_GROUPS;
+  const sel = $("filter-group");
+  sel.innerHTML = `<option value="">Tots els grups</option>` +
+    groups.map((g) => `<option value="${esc(g.color)}">${esc(g.label)}</option>`).join("");
+  if (state.filters.group && !groups.some((g) => g.color === state.filters.group)) state.filters.group = "";
+  sel.value = state.filters.group;
+}
+
+// Text de cerca que cobreix TOTS els camps de la fila (capçalera + detall).
+function rowHaystack(r) {
+  const parts = [r.nom, r.tutor, r.email, r.telefon, r.id, r.setmanes, r.descompte, r.estat, r.edat];
+  (r.detall || []).forEach((d) => parts.push(d.value));
+  return norm(parts.join(" "));
+}
+
+export function applyFilters() {
+  const { q, week, status, group, swim, from, to } = state.filters;
+  const nq = norm(q);
+  state.filtered = state.list.filter((r) => {
+    if (status && status.length && status.indexOf(r.estat) === -1) return false;
+    if (week && !(r.weekIds || []).includes(week)) return false;
+    if (from && (!r.ts || r.ts < from)) return false;
+    if (to && (!r.ts || r.ts > to)) return false;
+    if (group) {
+      // Si hi ha setmana triada, mirem el grup d'aquella setmana; si no, qualsevol setmana.
+      const match = week ? groupColorOf(r, week) === group : (r.weekIds || []).some((w) => groupColorOf(r, w) === group);
+      if (!match) return false;
+    }
+    if (swim) {
+      const isSwim = r.sapNedar && /^(s|y|1|tru|ok)/i.test(String(r.sapNedar).trim());
+      if (swim === "si" && !isSwim) return false;
+      if (swim === "no" && isSwim) return false;
+    }
+    if (nq && !rowHaystack(r).includes(nq)) return false;
+    return true;
+  });
+  sortRows();
+  renderTable();
+  renderTimeline();
+  updateFilterMeta();
+  saveView();
+}
+
+// Comptador de resultats + visibilitat del botó "Esborra filtres".
+function updateFilterMeta() {
+  const f = state.filters;
+  const statusActive = Array.isArray(f.status) && f.status.length > 0;
+  const active = !!(f.q || f.week || statusActive || f.group || f.swim || f.from || f.to);
+  const countEl = $("table-count");
+  if (countEl) {
+    countEl.hidden = false;
+    countEl.textContent = active
+      ? `${state.filtered.length} de ${state.list.length} inscripcions`
+      : `${state.list.length} inscripcions`;
+  }
+  const clear = $("clear-filters");
+  if (clear) clear.hidden = !active;
+  // Comptador de filtres actius (sense la cerca) per al badge del botó de filtres (mòbil)
+  const n = ["week", "group", "swim", "from", "to"].filter((k) => f[k]).length + (statusActive ? 1 : 0);
+  const badge = $("filters-badge");
+  if (badge) { badge.hidden = n === 0; badge.textContent = String(n); }
+  const tgl = $("filters-toggle");
+  if (tgl) tgl.classList.toggle("is-active", n > 0);
+}
+
+// Desplega/plega el panell de filtres a mòbil.
+function toggleFiltersPanel() {
+  const panel = $("filters");
+  const open = panel.classList.toggle("is-open");
+  $("filters-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+}
+
+function clearFilters() {
+  state.filters = { q: "", week: "", status: [], group: "", swim: "", from: "", to: "" };
+  $("filter-week").value = "";
+  $("filter-group").value = "";
+  syncFilterInputs();
+  applyFilters();
+}
+
+function toggleSort(key) {
+  if (state.sort.key === key) state.sort.dir = state.sort.dir === "asc" ? "desc" : "asc";
+  else { state.sort.key = key; state.sort.dir = key === "ts" || key === "preu" ? "desc" : "asc"; }
+  sortRows();
+  renderTable();
+  saveView();
+}
+
+function sortRows() {
+  const { key, dir } = state.sort;
+  const mul = dir === "asc" ? 1 : -1;
+  state.filtered.sort((a, b) => {
+    let va = a[key], vb = b[key];
+    if (key === "preu" || key === "importPagat") { va = Number(va) || 0; vb = Number(vb) || 0; return (va - vb) * mul; }
+    va = String(va || "").toLowerCase(); vb = String(vb || "").toLowerCase();
+    return va < vb ? -1 * mul : va > vb ? 1 * mul : 0;
+  });
+  document.querySelectorAll(".dtable th[data-sort]").forEach((th) => {
+    th.classList.toggle("is-sorted", th.dataset.sort === key);
+    th.classList.toggle("is-asc", th.dataset.sort === key && dir === "asc");
+  });
+}
+
+// Icona de rebut (factura) i icona de "rebut ja enviat" (cercle amb ✓).
+const RECEIPT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>';
+const RECEIPT_SENT_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><path d="m9 11 3 3L22 4"/></svg>';
+
+// Un cop enviat, el botó queda desactivat perquè no s'enviï dues vegades sense voler.
+function receiptSent(r) {
+  return !!(r && r.rebutEnviat);
+}
+
+function renderTable() {
+  const tbody = $("tbody");
+  const rows = state.filtered;
+  $("table-empty").hidden = rows.length > 0;
+  // Mateix nom i mateixa data de naixement, inscrit des de dos contactes diferents.
+  const vegades = {}; state.list.forEach((r) => (vegades[r.nenClau] = (vegades[r.nenClau] || 0) + 1));
+  tbody.innerHTML = rows.map((r, i) => {
+    // Cada setmana: fons = color del grup d'aquella setmana; pagada = plena + ✓.
+    const pills = (r.weekIds || []).map((w) => {
+      const color = groupColorOf(r, w);
+      const hex = GROUP_HEX[color] || "#94A8C9";
+      const isPaid = (r.paidWeeks || []).includes(w);
+      const gl = GROUP_LABEL[color] || color;
+      return `<span class="wpill${isPaid ? " wpill--paid" : ""}" style="--wc:${hex}" title="${esc(w)} · ${esc(gl)} · ${isPaid ? "Pagada" : "Pendent"}">${esc(w)}${isPaid ? ' <span class="wpill__chk">✓</span>' : ""}</span>`;
+    }).join("");
+    // El rebut només es pot enviar quan està tot cobrat (no amb un pagament parcial) i hi ha correu.
+    const canReceipt = r.estat === "Pagat" && r.email;
+    const sent = receiptSent(r);
+    const receiptBtn = canReceipt
+      ? `<button class="iconbtn iconbtn--receipt${sent ? " is-sent" : ""}" data-receipt="${esc(r.id)}"${sent ? " disabled" : ""} title="${sent ? "Rebut de pagament ja enviat" : "Enviar rebut de pagament"}" aria-label="${sent ? "Rebut ja enviat" : "Enviar rebut de pagament"}">${sent ? RECEIPT_SENT_SVG : RECEIPT_SVG}</button>`
+      : "";
+    return `<tr data-i="${i}">
+      <td class="sel-cell"><input type="checkbox" class="row-check" data-check="${esc(r.id)}"${state.selected.has(r.id) ? " checked" : ""} aria-label="Selecciona inscripció"></td>
+      <td>${esc(fmtDate(r.ts))}</td>
+      <td><div class="cell-name">${esc(r.nom || "—")}</div>${r.edat !== "" ? `<div class="cell-sub">${r.edat} anys</div>` : ""}${vegades[r.nenClau] > 1 ? '<div class="cell-dup">Possible duplicat</div>' : ""}</td>
+      <td>${esc(r.tutor || "—")}<div class="cell-sub">${esc(r.email || "")}</div></td>
+      <td><div class="weeks-pills">${pills || "—"}</div></td>
+      <td class="num">${r.preu ? eur(r.preu) : "—"}</td>
+      <td class="num">${eur(r.importPagat || 0)}</td>
+      <td>${estatBadge(r, true)}</td>
+      <td><div class="row-actions">
+        ${receiptBtn}
+      </div></td>
+    </tr>`;
+  }).join("");
+
+  tbody.querySelectorAll("tr").forEach((tr) => {
+    tr.addEventListener("click", (e) => {
+      if (e.target.closest("[data-toggle]") ||
+          e.target.closest("[data-receipt]") || e.target.closest("[data-check]")) return;
+      openDrawer(state.filtered[Number(tr.dataset.i)]);
+    });
+  });
+  tbody.querySelectorAll("[data-toggle]").forEach((b) =>
+    b.addEventListener("click", (e) => { e.stopPropagation(); toggleAllPaid(b.dataset.toggle); }));
+  tbody.querySelectorAll("[data-receipt]").forEach((b) =>
+    b.addEventListener("click", (e) => { e.stopPropagation(); sendReceipt(b.dataset.receipt); }));
+  tbody.querySelectorAll("[data-check]").forEach((c) =>
+    c.addEventListener("change", (e) => { e.stopPropagation(); toggleSelect(c.dataset.check, c.checked); }));
+
+  updateBulkBar();
+}
+
+// Etiqueta d'estat de pagament. clickable=true → botó que marca/desmarca totes les setmanes.
+function estatBadge(r, clickable) {
+  const reg = (r.weekIds || []).length;
+  const paid = (r.paidWeeks || []).filter((w) => (r.weekIds || []).includes(w)).length;
+  let cls = "estat--pendent", label = "Pendent";
+  if (r.estat === "Pagat") { cls = "estat--pagat"; label = "Pagat"; }
+  else if (r.estat === "Parcial") { cls = "estat--parcial"; label = `Parcial ${paid}/${reg}`; }
+  const attr = clickable ? ` data-toggle="${esc(String(r.row))}" title="Marcar/desmarcar totes les setmanes"` : "";
+  const tag = clickable ? "button" : "span";
+  return `<${tag} class="estat ${cls}"${attr}><span class="estat__dot"></span>${label}</${tag}>`;
+}
+
+export function fmtDate(iso) {
+  const m = String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
+/* ============================================================
+   Accions de fila
+   ============================================================ */
+// Operació base: defineix les setmanes pagades d'una fila i refresca el dashboard.
+// IMPORTANT: identifiquem la inscripció pel número de fila del full (únic), NO per l'ID:
+// dos germans poden compartir ID, i buscar per ID feia que l'actualització optimista toqués
+// una fila i el servidor en desés una altra → l'estat no canviava fins al segon clic.
+async function setPayment(rowNum, weeks, opts) {
+  const row = state.list.find((r) => String(r.row) === String(rowNum));
+  if (!row) return;
+  // Evita solapaments: si ja hi ha un canvi en vol per a aquesta fila, no en llancem un altre
+  // (els clics ràpids es trepitjaven i deixaven l'estat desincronitzat).
+  if (row._payBusy) return;
+  row._payBusy = true;
+  const prev = { paidWeeks: row.paidWeeks, estat: row.estat, importPagat: row.importPagat, preuRestant: row.preuRestant };
+  // Actualització optimista: la UI respon a l'instant; després confirmem amb el servidor.
+  const paid = (weeks || []).filter((w) => (row.weekIds || []).includes(w));
+  const reg = (row.weekIds || []).length;
+  row.paidWeeks = paid;
+  row.estat = paid.length === 0 ? "Pendent" : paid.length >= reg ? "Pagat" : "Parcial";
+  // Import pagat/Preu restant estimats a l'instant (proporcionals): el servidor els confirma
+  // (o corregeix) tot seguit.
+  row.importPagat = !reg ? 0 : paid.length === reg ? Number(row.preu) || 0 : Math.round((Number(row.preu) || 0) * (paid.length / reg));
+  row.preuRestant = Math.max(0, centims(row.preu - row.importPagat));
+  recomputePayments();
+  applyFilters();
+  if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
+  try {
+    const out = await api("admin_set_payment", { row: row.row, weeks });
+    row.paidWeeks = out.paidWeeks || paid;
+    row.estat = out.estat;
+    if (out.importPagat != null) row.importPagat = out.importPagat;
+    if (out.preuRestant != null) row.preuRestant = out.preuRestant;
+    // Re-render amb la veritat del servidor: així, si l'optimista i el servidor difereixen,
+    // s'autocorregeix tot sol en lloc d'esperar al següent clic.
+    recomputePayments();
+    applyFilters();
+    if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
+  } catch (err) {
+    row.paidWeeks = prev.paidWeeks; row.estat = prev.estat;
+    row.importPagat = prev.importPagat; row.preuRestant = prev.preuRestant;
+    recomputePayments(); applyFilters();
+    if (opts && opts.reopen && !$("drawer").hidden) openDrawer(row);
+    toast("No s'ha pogut actualitzar: " + err.message, true);
+  } finally {
+    row._payBusy = false;
+  }
+}
+
+// Botó d'estat de la taula: marca totes les setmanes o cap (alterna).
+function toggleAllPaid(rowNum, opts) {
+  const row = state.list.find((r) => String(r.row) === String(rowNum));
+  if (!row) return;
+  const reg = (row.weekIds || []);
+  const allPaid = reg.length > 0 && reg.every((w) => (row.paidWeeks || []).includes(w));
+  setPayment(row.row, allPaid ? [] : reg.slice(), opts);
+}
+
+// Alterna una setmana concreta (des del calaix de detall).
+function toggleWeekPaid(rowNum, weekId) {
+  const row = state.list.find((r) => String(r.row) === String(rowNum));
+  if (!row) return;
+  const paid = new Set(row.paidWeeks || []);
+  paid.has(weekId) ? paid.delete(weekId) : paid.add(weekId);
+  setPayment(row.row, [...paid], { reopen: true });
+}
+
+function recomputePayments() {
+  const o = state.overview; if (!o) return;
+  let pagat = 0, parcial = 0, pendent = 0, cobrats = 0, total = 0, ambPreu = 0;
+  const families = {}, enviaments = {};
+  state.list.forEach((r) => {
+    if (r.estat === "Pagat") pagat++;
+    else if (r.estat === "Parcial") parcial++;
+    else pendent++;
+    const preu = Number(r.preu) || 0;
+    total += preu;
+    if (preu > 0) ambPreu++;
+    // Sumem directament "Import pagat" (la xifra desada, editable des del
+    // panell), no una estimació proporcional per setmanes: així els KPIs mai es desquadren
+    // respecte del que hi ha guardat.
+    cobrats += Number(r.importPagat) || 0;
+    families[r.familia] = true;
+    if (r.baseId) enviaments[r.baseId] = true;
+  });
+  o.payments = { Pagat: pagat, Parcial: parcial, Pendent: pendent };
+  // Recalculem també els totals: així es manté coherent en anul·lar inscripcions
+  // (en marcar pagaments els totals no canvien, però el càlcul és idempotent).
+  o.kpis.jugadors = state.list.length;
+  o.kpis.families = Object.keys(families).length;
+  o.kpis.enviaments = Object.keys(enviaments).length;
+  o.kpis.ingressos_total = Math.round(total);
+  o.kpis.preu_mitja = ambPreu ? Math.round(total / ambPreu) : 0;
+  o.kpis.ingressos_cobrats = Math.round(cobrats);
+  o.kpis.ingressos_pendents = Math.round(total - cobrats);
+  renderKpis(false);
+  renderPayments();
+}
+
+// Refresc complet després d'anul·lar inscripcions (totals, ocupació, grups, taula).
+function refreshAfterCancel() {
+  recomputePayments();
+  renderOccupancy();
+  renderInsights();
+  applyFilters();
+  renderGroups();
+}
+
+async function resend(r) {
+  const ok = await confirmModal({
+    title: "Segur que vols enviar el correu?",
+    message: "Es reenviarà el correu de confirmació d'aquesta inscripció.",
+    confirmLabel: "Reenvia"
+  });
+  if (!ok) return;
+  try {
+    const out = await api("admin_resend", { rows: [r.row] });
+    toast(out.to ? `Correu reenviat a ${out.to}.` : "Correu reenviat.");
+  } catch (err) {
+    toast("No s'ha pogut reenviar: " + err.message, true);
+  }
+}
+
+/* ============================================================
+   Confirm modal (pas de seguretat reutilitzable)
+   ============================================================ */
+export function confirmModal({ title, message, confirmLabel = "Confirma", danger = false } = {}) {
+  return new Promise((resolve) => {
+    const bd = $("confirm-backdrop"), box = $("confirm");
+    const ok = $("confirm-ok"), cancel = $("confirm-cancel");
+    $("confirm-title").textContent = title || "Confirmar";
+    $("confirm-msg").textContent = message || "";
+    ok.textContent = confirmLabel;
+    ok.classList.toggle("btn--danger", !!danger);
+    ok.classList.toggle("btn--primary", !danger);
+    bd.hidden = false; box.hidden = false;
+    ok.focus();
+    function cleanup(val) {
+      bd.hidden = true; box.hidden = true;
+      ok.removeEventListener("click", onOk);
+      cancel.removeEventListener("click", onCancel);
+      bd.removeEventListener("click", onCancel);
+      document.removeEventListener("keydown", onKey, true);
+      resolve(val);
+    }
+    const onOk = () => cleanup(true);
+    const onCancel = () => cleanup(false);
+    // Capturem la tecla per evitar que l'Escape global tanqui també el calaix.
+    const onKey = (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); cleanup(false); }
+      else if (e.key === "Enter") { e.stopPropagation(); cleanup(true); }
+    };
+    ok.addEventListener("click", onOk);
+    cancel.addEventListener("click", onCancel);
+    bd.addEventListener("click", onCancel);
+    document.addEventListener("keydown", onKey, true);
+  });
+}
+
+/* ============================================================
+   Recordatoris de pagament (punt 1)
+   ============================================================ */
+// Envia un recordatori a una inscripció (id) o a un grup d'ids. Sempre demana
+// confirmació abans (pas de seguretat contra clics accidentals).
+async function remind(ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  const targets = list.map((id) => state.list.find((r) => r.id === id)).filter(Boolean);
+  // Només té sentit recordar als qui deuen diners i tenen correu.
+  const pending = targets.filter((r) => r.estat !== "Pagat" && r.email);
+  if (!pending.length) return toast("Cap inscripció amb pagament pendent i correu.", true);
+
+  const msg = pending.length === 1
+    ? `S'enviarà un recordatori de pagament a ${pending[0].email}.`
+    : `S'enviarà un recordatori a ${new Set(pending.map((r) => r.email)).size} famílies amb pagament pendent.`;
+  const ok = await confirmModal({ title: "Segur que vols enviar el correu?", message: msg, confirmLabel: "Envia recordatori" });
+  if (!ok) return;
+
+  try {
+    const out = await api("admin_reminder", { rows: pending.map((r) => r.row) });
+    const n = (out && out.sent != null) ? out.sent : pending.length;
+    toast(`Recordatori enviat a ${n} ${n === 1 ? "família" : "famílies"}.`);
+  } catch (err) {
+    toast("No s'ha pogut enviar: " + err.message, true);
+  }
+}
+
+// Envia un rebut de pagament: un correu que confirma l'import ja pagat pel campus
+// (formulari). Només s'envia si el jugador/a ja té tot pagat (un pagament parcial no genera
+// rebut). El rebut és per família/correu, així que un cop enviat es marquen totes les
+// inscripcions que comparteixen aquell correu (germans) i el botó queda deshabilitat.
+async function sendReceipt(ids) {
+  const list = (Array.isArray(ids) ? ids : [ids]).filter(Boolean);
+  const targets = list.map((id) => state.list.find((r) => r.id === id)).filter(Boolean);
+  const payable = targets.filter((r) => r.estat === "Pagat" && r.email);
+  if (!payable.length) return toast("Cap inscripció amb el pagament complet i correu.", true);
+
+  const emails = [...new Set(payable.map((r) => norm(r.email)))];
+  const msg = emails.length === 1
+    ? `S'enviarà un rebut de pagament a ${payable[0].email}.`
+    : `S'enviarà un rebut de pagament a ${emails.length} famílies.`;
+  const ok = await confirmModal({ title: "Enviar rebut de pagament?", message: msg, confirmLabel: "Envia rebut" });
+  if (!ok) return;
+
+  try {
+    const out = await api("admin_receipt", { rows: payable.map((r) => r.row) });
+    // Només les que hi han entrat: un germà que encara deu diners no queda marcat.
+    const stamp = new Date().toISOString();
+    state.list.forEach((r) => { if (out.rows.includes(r.row)) r.rebutEnviat = stamp; });
+    applyFilters();
+    if (!$("drawer").hidden && targets[0]) {
+      const fresh = state.list.find((r) => r.id === targets[0].id);
+      if (fresh) openDrawer(fresh);
+    }
+    const n = (out && out.sent != null) ? out.sent : emails.length;
+    toast(`Rebut enviat a ${n} ${n === 1 ? "família" : "famílies"}.`);
+  } catch (err) {
+    toast("No s'ha pogut enviar: " + err.message, true);
+  }
+}
+
+/* ============================================================
+   Selecció múltiple + accions en lot (punt 2)
+   ============================================================ */
+function toggleSelect(id, on) {
+  if (on) state.selected.add(id); else state.selected.delete(id);
+  updateBulkBar();
+}
+function toggleSelectAll(on) {
+  state.filtered.forEach((r) => { if (on) state.selected.add(r.id); else state.selected.delete(r.id); });
+  renderTable();
+}
+function updateBulkBar() {
+  const n = state.selected.size;
+  const bar = $("bulk-bar");
+  if (bar) {
+    bar.hidden = n === 0;
+    if (n) $("bulk-count").textContent = `${n} seleccionada${n > 1 ? "es" : ""}`;
+  }
+  const all = $("check-all");
+  if (all) {
+    const ids = state.filtered.map((r) => r.id);
+    const sel = ids.filter((id) => state.selected.has(id)).length;
+    all.checked = ids.length > 0 && sel === ids.length;
+    all.indeterminate = sel > 0 && sel < ids.length;
+  }
+}
+function selectedRows() {
+  return state.list.filter((r) => state.selected.has(r.id));
+}
+
+async function bulkAction(kind) {
+  const rows = selectedRows();
+  if (kind === "clear") { state.selected.clear(); renderTable(); return; }
+  if (!rows.length) return;
+
+  if (kind === "remind") return remind(rows.map((r) => r.id));
+  if (kind === "export") return exportCsv(rows);
+
+  if (kind === "paid" || kind === "pending") {
+    const setPaid = kind === "paid";
+    const ok = await confirmModal({
+      title: setPaid ? "Marcar com a pagades?" : "Marcar com a pendents?",
+      message: `S'aplicarà a ${rows.length} inscripci${rows.length > 1 ? "ons" : "ó"} (totes les setmanes).`,
+      confirmLabel: setPaid ? "Marca pagades" : "Marca pendents"
+    });
+    if (!ok) return;
+    for (const r of rows) await setPayment(r.row, setPaid ? (r.weekIds || []).slice() : []);
+    toast(`${rows.length} inscripcions actualitzades.`);
+    return;
+  }
+
+  if (kind === "cancel") {
+    const ok = await confirmModal({
+      title: "Anul·lar inscripcions?",
+      message: `${rows.length} inscripci${rows.length > 1 ? "ons deixaran" : "ó deixarà"} de comptar i alliberaran la plaça. Les podràs recuperar a Respostes → Anul·lades.`,
+      confirmLabel: "Anul·la", danger: true
+    });
+    if (!ok) return;
+    for (const r of rows) await cancelRegistration(r.id, true);
+    state.selected.clear();
+    refreshAfterCancel();
+    toast(`${rows.length} inscripcions anul·lades.`);
+    return;
+  }
+}
+
+/* ============================================================
+   Edició / anul·lació d'una inscripció (punt 2)
+   ============================================================ */
+async function cancelRegistration(id, silent) {
+  const idx = state.list.findIndex((r) => r.id === id);
+  if (idx < 0) return;
+  if (!silent) {
+    const ok = await confirmModal({
+      title: "Anul·lar aquesta inscripció?",
+      message: "Deixarà de comptar i alliberarà la plaça. La podràs recuperar a Respostes → Anul·lades.",
+      confirmLabel: "Anul·la", danger: true
+    });
+    if (!ok) return;
+  }
+  const removed = state.list.splice(idx, 1)[0];
+  state.selected.delete(id);
+  try {
+    await api("admin_cancel", { row: removed.row });
+    state.anullades.unshift({ ...removed, anullada: new Date().toISOString() });
+    if (!silent) {
+      closeDrawer();
+      refreshAfterCancel();
+      toast("Inscripció anul·lada.");
+    }
+  } catch (err) {
+    state.list.splice(idx, 0, removed);  // revert
+    if (!silent) { applyFilters(); toast("No s'ha pogut anul·lar: " + err.message, true); }
+    else throw err;
+  }
+}
+
+/* ============================================================
+   Drawer de detall
+   ============================================================ */
+// Mostra un valor: si és un (o més) enllaç(os) de fitxer, els pinta com a
+// enllaços "Veure document"; si no, text escapat.
+export function renderDetailValue(value) {
+  const s = String(value == null ? "" : value).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtDate(s);
+  if (/^(https?:\/\/|\/api\/fitxer\/)/.test(s)) {
+    const urls = s.split(/\s+/).filter((u) => /^(https?:\/\/|\/api\/fitxer\/)/.test(u));
+    return urls.map((u, i) =>
+      `<a href="${esc(u)}" target="_blank" rel="noopener">Veure el document${urls.length > 1 ? " " + (i + 1) : ""}</a>`
+    ).join("<br>");
+  }
+  return esc(s);
+}
+
+export function openDrawer(r) {
+  if (!r) return;
+  $("drawer-title").textContent = r.nom || "Inscripció";
+  const groups = {};
+  (r.detall || []).forEach((d) => { (groups[d.grup || "Dades"] = groups[d.grup || "Dades"] || []).push(d); });
+  // Rebut de pagament: només si està tot pagat (no amb un parcial) i hi ha correu; deshabilitat si ja s'ha enviat.
+  const canReceipt = r.estat === "Pagat" && r.email;
+  const receiptDone = receiptSent(r);
+
+  let html = "";
+  if (r.preu) {
+    html += `<div class="drawer__price"><span>Preu${r.descompte && r.descompte !== "-" ? ` · <span style="color:var(--ink-soft);font-size:.85rem">${esc(r.descompte)}</span>` : ""}</span><b>${eur(r.preu)}</b></div>`;
+  }
+  const restant = r.preuRestant != null ? r.preuRestant : r.preu || 0;
+  const pagatFet = Math.max(0, (Number(r.preu) || 0) - restant);
+  html += `<div class="dgroup"><div class="dgroup__title">Inscripció</div>
+    <div class="dfield"><span class="dfield__k">Referència</span><span class="dfield__v">${esc(r.id)}</span></div>
+    <div class="dfield"><span class="dfield__k">Data</span><span class="dfield__v">${esc(fmtDate(r.ts))}</span></div>
+    ${r.rebutEnviat ? `<div class="dfield"><span class="dfield__k">Rebut enviat</span><span class="dfield__v">${esc(fmtDate(r.rebutEnviat))}</span></div>` : ""}
+    <div class="dfield"><span class="dfield__k">Estat</span><span class="dfield__v">${estatBadge(r, false)}</span></div>
+    ${r.preu ? `<div class="dfield"><span class="dfield__k">Pagat / Restant</span><span class="dfield__v dfield__v--pay">${eur(pagatFet)} · ${restant > 0 ? `<b style="color:#B45309">${eur(restant)} pendents</b>` : "cobrat íntegrament"} <button class="iconbtn iconbtn--pay" id="dw-quickpay" title="Registrar pagament / retocar preu" aria-label="Registrar pagament">Canvia</button></span></div>` : ""}
+    ${r.observacions ? `<div class="dfield"><span class="dfield__k">Observacions</span><span class="dfield__v">${esc(r.observacions)}</span></div>` : ""}
+  </div>`;
+
+  // ── Pagaments per setmana ──
+  if ((r.weekIds || []).length) {
+    const metaById = {};
+    ((state.overview && state.overview.weeks) || []).forEach((w) => (metaById[w.id] = w));
+    const paidSet = new Set(r.paidWeeks || []);
+    const allPaid = r.weekIds.every((w) => paidSet.has(w));
+    html += `<div class="dgroup"><div class="dgroup__title">Pagaments per setmana</div>
+      <div class="pay-actions">
+        <button class="btn btn--ghost btn--sm" data-payall>${allPaid ? "Desmarcar totes" : "Marcar totes pagades"}</button>
+        ${canReceipt ? `<button class="btn btn--ghost btn--sm dw-receipt${receiptDone ? " is-sent" : ""}" id="dw-receipt"${receiptDone ? " disabled" : ""} title="${receiptDone ? "Rebut de pagament ja enviat" : "Enviar rebut de pagament al correu de la família"}">${receiptDone ? "Rebut enviat ✓" : "Enviar rebut"}</button>` : ""}
+      </div>
+      <div class="pay-weeks">` +
+      r.weekIds.map((wid) => {
+        const meta = metaById[wid] || {};
+        const isPaid = paidSet.has(wid);
+        return `<div class="pay-week">
+          <span class="pay-week__lbl"><b>${esc(meta.etiqueta || wid)}</b>${meta.fechas ? `<span class="cell-sub"> · ${esc(meta.fechas)}</span>` : ""}</span>
+          <button class="estat ${isPaid ? "estat--pagat" : "estat--pendent"}" data-payweek="${esc(wid)}"><span class="estat__dot"></span>${isPaid ? "Pagat" : "Pendent"}</button>
+        </div>`;
+      }).join("") +
+      `</div></div>`;
+  }
+
+  Object.keys(groups).forEach((g) => {
+    html += `<div class="dgroup"><div class="dgroup__title">${esc(g)}</div>` +
+      groups[g].map((d) =>
+        `<div class="dfield"><span class="dfield__k">${esc(d.label)}</span><span class="dfield__v">${renderDetailValue(d.value) || "—"}</span></div>`
+      ).join("") + `</div>`;
+  });
+  if (r.signatura) html += `<div class="dgroup"><div class="dgroup__title">Signatura</div><img class="signatura" src="${esc(r.signatura)}" alt="Signatura" loading="lazy"></div>`;
+
+  html += `<div class="drawer__actions">
+    <a class="btn btn--ghost btn--sm" href="/comprovant/${r.row}" target="_blank" rel="noopener">Comprovant (PDF)</a>
+    <button class="btn btn--ghost btn--sm" id="dw-resend">Reenviar correu</button>
+    <button class="btn btn--ghost btn--sm" id="dw-editchild">Edita nen/a</button>
+    <button class="btn btn--ghost btn--sm btn--anulla" id="dw-anulla">Anul·la la inscripció</button>
+  </div>`;
+
+  $("drawer-body").innerHTML = html;
+  const payAll = $("drawer-body").querySelector("[data-payall]");
+  if (payAll) payAll.addEventListener("click", () => toggleAllPaid(r.row, { reopen: true }));
+  $("drawer-body").querySelectorAll("[data-payweek]").forEach((b) =>
+    b.addEventListener("click", () => toggleWeekPaid(r.row, b.dataset.payweek)));
+  
+  $("dw-resend").addEventListener("click", () => resend(r));
+  const dwReceipt = $("dw-receipt");
+  if (dwReceipt && !receiptDone) dwReceipt.addEventListener("click", () => sendReceipt(r.id));
+  $("dw-editchild").addEventListener("click", () => openEditChild(r));
+  $("dw-anulla").addEventListener("click", () => cancelRegistration(r.id));
+  const dwQuickPay = $("dw-quickpay");
+  if (dwQuickPay) dwQuickPay.addEventListener("click", () => openQuickPay(r));
+
+  $("drawer-backdrop").hidden = false;
+  $("drawer").hidden = false;
+}
+
+function closeDrawer() {
+  $("drawer").hidden = true;
+  $("drawer-backdrop").hidden = true;
+}
+
+/* ============================================================
+   Edició completa d'una inscripció ("Edita nen/a")
+   ============================================================ */
+// Converteix un valor de data del full (ISO, dd/mm/aaaa o Date en text) al
+// format que necessita un <input type="date">. Buit si no s'entén.
+function toISODateInput(v) {
+  const s = String(v == null ? "" : v).trim();
+  if (!s) return "";
+  let m = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  m = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+  if (m) return `${m[3]}-${String(m[2]).padStart(2, "0")}-${String(m[1]).padStart(2, "0")}`;
+  const d = new Date(s);
+  if (!isNaN(d)) return d.toISOString().slice(0, 10);
+  return "";
+}
+
+// L'input adequat per a cada camp del detall. Els fitxers (i valors amb URL)
+// no s'editen des d'aquí: es mostren com al mode lectura.
+function editControlFor(d) {
+  const val = String(d.value == null ? "" : d.value);
+  if (!d.id || d.tipo === "file" || /^(https?:|\/api\/fitxer)\//.test(val.trim())) return renderDetailValue(d.value);
+  const fid = esc(d.id);
+  if (d.tipo === "select" || d.tipo === "radio") {
+    const opts = d.opciones.slice();
+    if (!opts.includes(val)) opts.unshift(val);
+    if (opts.length) {
+      return `<select class="dedit" data-fid="${fid}" data-orig="${esc(val)}">` +
+        opts.map((o) => `<option value="${esc(o)}"${o === val ? " selected" : ""}>${esc(o)}</option>`).join("") +
+      `</select>`;
+    }
+  }
+  if (d.tipo === "textarea") return `<textarea class="dedit" data-fid="${fid}" data-orig="${esc(val)}" rows="3">${esc(val)}</textarea>`;
+  if (d.tipo === "date") {
+    const iso = toISODateInput(val);
+    return `<input type="date" class="dedit" data-fid="${fid}" value="${iso}" data-orig="${iso}">`;
+  }
+  const t = d.tipo === "email" ? "email" : d.tipo === "tel" ? "tel" : "text";
+  return `<input type="${t}" class="dedit" data-fid="${fid}" value="${esc(val)}" data-orig="${esc(val)}">`;
+}
+
+// Re-pinta el calaix en mode edició: la mateixa plantilla del detall, però amb
+// cada valor convertit en un control. Res no es desa fins a "Desa els canvis".
+function openEditChild(r) {
+  $("drawer-title").textContent = `Editant · ${r.nom || "inscripció"}`;
+  const groups = {};
+  (r.detall || []).forEach((d) => { (groups[d.grup || "Dades"] = groups[d.grup || "Dades"] || []).push(d); });
+  const weeksCfg = (state.overview && state.overview.weeks) || [];
+  const current = new Set(r.weekIds || []);
+  const paidSet = new Set(r.paidWeeks || []);
+
+  let html = `<p class="edit-banner">Mode edició — no es desa res fins que cliquis «Desa els canvis».</p>`;
+
+  const importOrig = r.importPagat != null ? String(r.importPagat) : "0";
+  const obsOrig = r.observacions || "";
+  html += `<div class="dgroup"><div class="dgroup__title">Preu</div>
+    <div class="dfield"><span class="dfield__k">Preu total (€)</span><span class="dfield__v"><input type="number" class="dedit" id="ec-preu" min="0" step="any" value="${r.preu != null ? esc(String(r.preu)) : ""}" data-orig="${r.preu != null ? esc(String(r.preu)) : ""}"></span></div>
+    <div class="dfield"><span class="dfield__k">Descompte</span><span class="dfield__v"><input type="text" class="dedit" id="ec-descompte" value="${esc(r.descompte && r.descompte !== "-" ? r.descompte : "")}" data-orig="${esc(r.descompte && r.descompte !== "-" ? r.descompte : "")}" placeholder="—"></span></div>
+    <div class="dfield"><span class="dfield__k">Import pagat (€)</span><span class="dfield__v"><input type="number" class="dedit" id="ec-importpagat" min="0" step="any" value="${esc(importOrig)}" data-orig="${esc(importOrig)}"></span></div>
+    <div class="dfield"><span class="dfield__k">Preu restant</span><span class="dfield__v" id="ec-restant"><b>${eur(Math.max(0, (Number(r.preu) || 0) - (Number(importOrig) || 0)))}</b></span></div>
+    <p class="wk-edit-hint">L'import pagat es proposa automàticament en marcar/desmarcar setmanes com a pagades. Edita'l aquí per a casos especials: bestretes, pagaments parcials no lligats a setmanes senceres, descomptes negociats després…</p>
+    <div class="dfield"><span class="dfield__k">Observacions</span><span class="dfield__v"><textarea class="dedit" id="ec-observacions" rows="2" placeholder="Notes per a aquest jugador/a…" data-orig="${esc(obsOrig)}">${esc(obsOrig)}</textarea></span></div>
+  </div>`;
+
+  if (weeksCfg.length) {
+    const items = weeksCfg.map((w) => {
+      const occupied = state.list.filter((x) => (x.weekIds || []).includes(w.id)).length;
+      const full = w.plazas != null && w.plazas > 0 && occupied >= w.plazas && !current.has(w.id);
+      const occTxt = w.plazas != null && w.plazas > 0 ? `${occupied}/${w.plazas}` : `${occupied}`;
+      return `<label class="wk-edit${full ? " wk-edit--full" : ""}">
+        <input type="checkbox" data-wk="${esc(w.id)}"${current.has(w.id) ? " checked" : ""}>
+        <span class="wk-edit__lbl"><b>${esc(w.etiqueta || w.id)}</b>${w.fechas ? `<span class="cell-sub"> · ${esc(w.fechas)}</span>` : ""}${paidSet.has(w.id) ? ` <span class="wk-edit__paid">pagada</span>` : ""}</span>
+        <span class="wk-edit__occ${full ? " is-full" : ""}">${full ? "plena · " : ""}${occTxt}</span>
+      </label>`;
+    }).join("");
+    html += `<div class="dgroup"><div class="dgroup__title">Setmanes</div>
+      <div class="wk-edit-list">${items}</div>
+      <p class="wk-edit-hint">El preu no es recalcula sol (descomptes de germans, club…): revisa'l si canvies setmanes. Si es treu una setmana ja pagada, deixarà de comptar com a cobrada.</p>
+    </div>`;
+  }
+
+  Object.keys(groups).forEach((g) => {
+    html += `<div class="dgroup"><div class="dgroup__title">${esc(g)}</div>` +
+      groups[g].map((d) =>
+        `<div class="dfield dfield--edit"><span class="dfield__k">${esc(d.label)}</span><span class="dfield__v">${editControlFor(d)}</span></div>`
+      ).join("") + `</div>`;
+  });
+
+  html += `<div class="drawer__editactions">
+    <button class="btn btn--primary" id="ec-save">Desa els canvis</button>
+    <button class="btn btn--ghost" id="ec-cancel">Cancel·la</button>
+  </div>`;
+
+  $("drawer-body").innerHTML = html;
+  $("ec-cancel").addEventListener("click", () => openDrawer(r));
+  $("ec-save").addEventListener("click", () => saveChildEdit(r.row));
+  const updateRestant = () => {
+    const preuV = Number($("ec-preu").value) || 0;
+    const impV = Number($("ec-importpagat").value) || 0;
+    $("ec-restant").innerHTML = `<b>${eur(Math.max(0, preuV - impV))}</b>`;
+  };
+  $("ec-preu").addEventListener("input", updateRestant);
+  $("ec-importpagat").addEventListener("input", updateRestant);
+}
+
+async function saveChildEdit(rowNum) {
+  const row = state.list.find((r) => String(r.row) === String(rowNum));
+  if (!row) return;
+  const body = $("drawer-body");
+
+  // Camps del formulari: només els que han canviat respecte del valor original.
+  const patch = {};
+  body.querySelectorAll(".dedit[data-fid]").forEach((el) => {
+    if (el.value !== el.dataset.orig) patch[el.dataset.fid] = el.value.trim();
+  });
+  const preuEl = $("ec-preu"), descEl = $("ec-descompte"), impEl = $("ec-importpagat"), obsEl = $("ec-observacions");
+  const preuChanged = preuEl && preuEl.value !== preuEl.dataset.orig;
+  const descChanged = descEl && descEl.value !== descEl.dataset.orig;
+  const impChanged = impEl && impEl.value !== impEl.dataset.orig;
+  const obsChanged = obsEl && obsEl.value !== obsEl.dataset.orig;
+  const preu = preuChanged ? Math.max(0, Number(preuEl.value) || 0) : null;
+  const descompte = descChanged ? (descEl.value.trim() || "-") : null;
+  const importPagat = impChanged ? Math.max(0, Number(impEl.value) || 0) : null;
+  const observacions = obsChanged ? obsEl.value : null;
+
+  // Setmanes: comparem la selecció amb la inscripció actual.
+  const wkBoxes = [...body.querySelectorAll("[data-wk]")];
+  let selected = null;
+  if (wkBoxes.length) {
+    selected = wkBoxes.filter((c) => c.checked).map((c) => c.dataset.wk);
+    if (!selected.length) return toast("Cal deixar almenys una setmana. Per donar de baixa la inscripció, fes servir Anul·la.", true);
+    const same = selected.length === (row.weekIds || []).length && selected.every((w) => (row.weekIds || []).includes(w));
+    if (same) selected = null;   // sense canvis de setmanes
+  }
+
+  if (!Object.keys(patch).length && !preuChanged && !descChanged && !impChanged && !obsChanged && !selected) return toast("No hi ha canvis.");
+
+  // Avisa si s'afegeix una setmana plena (l'admin pot forçar-ho igualment).
+  if (selected) {
+    const weeksCfg = (state.overview && state.overview.weeks) || [];
+    const overbooked = selected.filter((wid) => {
+      if ((row.weekIds || []).includes(wid)) return false;
+      const w = weeksCfg.find((x) => x.id === wid);
+      if (!w || w.plazas == null || !(w.plazas > 0)) return false;
+      return state.list.filter((x) => (x.weekIds || []).includes(wid)).length >= w.plazas;
+    });
+    if (overbooked.length) {
+      const names = overbooked.map((wid) => { const w = weeksCfg.find((x) => x.id === wid); return (w && w.etiqueta) || wid; }).join(", ");
+      const ok = await confirmModal({
+        title: "Setmana plena",
+        message: `${names} ja té totes les places ocupades. Vols inscriure-hi el jugador/a igualment?`,
+        confirmLabel: "Sí, afegeix igualment"
+      });
+      if (!ok) return;
+    }
+  }
+
+  const saveBtn = $("ec-save");
+  if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = "Desant…"; }
+  try {
+    // Tot en una sola operació: o es desa sencer o no es desa res.
+    const out = await api("admin_update_fields", { row: row.row, patch, weeks: selected, preu, descompte, importPagat, observacions });
+    Object.assign(row, desplega(out), { id: row.id });
+    delete row.ok;
+    recomputePayments();
+    renderOccupancy();
+    renderAges();
+    applyFilters();
+    openDrawer(row);
+    toast("Canvis desats.");
+  } catch (err) {
+    if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = "Desa els canvis"; }
+    toast("No s'ha pogut desar: " + err.message, true);
+  }
+}
+
+/* ============================================================
+   Pagament ràpid (calaix de detall) — pensat per fer-ho des del mòbil quan
+   una família paga al moment: canviar el preu i/o afegir l'import cobrat
+   sense haver d'obrir tot el mode "Edita nen/a". Reutilitza l'esquelet del
+   confirm modal (mateix backdrop/caixa), amb el seu propi contingut i
+   gestió d'esdeveniments.
+   ============================================================ */
+function openQuickPay(r) {
+  const bd = $("confirm-backdrop"), box = $("confirm");
+  const titleEl = $("confirm-title"), msgEl = $("confirm-msg");
+  const okBtn = $("confirm-ok"), cancelBtn = $("confirm-cancel");
+  const preu0 = Number(r.preu) || 0;
+  const pagat0 = Number(r.importPagat) || 0;
+
+  titleEl.textContent = "Pagament · " + (r.nom || "");
+  okBtn.textContent = "Desa";
+  okBtn.classList.remove("btn--danger"); okBtn.classList.add("btn--primary");
+  msgEl.innerHTML = `
+    <label class="qp-field"><span>Preu total (€)</span><input type="number" class="dedit" id="qp-preu" min="0" step="any" inputmode="decimal" value="${preu0}"></label>
+    <label class="qp-field"><span>Pagat fins ara (€)</span><input type="number" class="dedit" id="qp-import" min="0" step="any" inputmode="decimal" value="${pagat0}"></label>
+    <div class="qp-chips">
+      <button type="button" class="btn btn--ghost btn--sm" data-add="10">+10 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-add="20">+20 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-add="50">+50 €</button>
+      <button type="button" class="btn btn--ghost btn--sm" data-allpaid>Tot pagat</button>
+    </div>
+    <div class="qp-restant">Restant: <b id="qp-restant">${eur(Math.max(0, preu0 - pagat0))}</b></div>
+  `;
+
+  const preuInput = $("qp-preu"), importInput = $("qp-import"), restantOut = $("qp-restant");
+  const refresh = () => {
+    const p = Number(preuInput.value) || 0, i = Number(importInput.value) || 0;
+    restantOut.textContent = eur(Math.max(0, p - i));
+  };
+  preuInput.addEventListener("input", refresh);
+  importInput.addEventListener("input", refresh);
+  msgEl.querySelectorAll("[data-add]").forEach((chip) => chip.addEventListener("click", () => {
+    importInput.value = Math.max(0, Math.round((Number(importInput.value) || 0) + Number(chip.dataset.add)));
+    refresh();
+  }));
+  const allPaidBtn = msgEl.querySelector("[data-allpaid]");
+  allPaidBtn.addEventListener("click", () => { importInput.value = Number(preuInput.value) || 0; refresh(); });
+
+  bd.hidden = false; box.hidden = false;
+  importInput.focus();
+
+  function cleanup() {
+    bd.hidden = true; box.hidden = true;
+    okBtn.removeEventListener("click", onOk);
+    cancelBtn.removeEventListener("click", onCancel);
+    bd.removeEventListener("click", onCancel);
+    document.removeEventListener("keydown", onKey, true);
+  }
+  async function onOk() {
+    const preu = Math.max(0, Number(preuInput.value) || 0);
+    const importPagat = Math.max(0, centims(importInput.value));
+    if (preu === preu0 && importPagat === pagat0) { cleanup(); return; }
+    okBtn.disabled = true; okBtn.textContent = "Desant…";
+    try {
+      const out = await api("admin_update_fields", {
+        row: r.row, patch: {},
+        preu: preu !== preu0 ? preu : null,
+        importPagat: importPagat !== pagat0 ? importPagat : null
+      });
+      if (out.preu != null) r.preu = out.preu;
+      if (out.importPagat != null) r.importPagat = out.importPagat;
+      if (out.preuRestant != null) r.preuRestant = out.preuRestant;
+      if (out.estat) r.estat = out.estat;
+      cleanup();
+      recomputePayments();
+      applyFilters();
+      openDrawer(r);
+      toast("Pagament actualitzat.");
+    } catch (err) {
+      okBtn.disabled = false; okBtn.textContent = "Desa";
+      toast("No s'ha pogut desar: " + err.message, true);
+    }
+  }
+  function onCancel() { cleanup(); }
+  const onKey = (e) => {
+    if (e.key === "Escape") { e.stopPropagation(); onCancel(); }
+    else if (e.key === "Enter" && document.activeElement !== allPaidBtn) { e.stopPropagation(); onOk(); }
+  };
+  okBtn.addEventListener("click", onOk);
+  cancelBtn.addEventListener("click", onCancel);
+  bd.addEventListener("click", onCancel);
+  document.addEventListener("keydown", onKey, true);
+}
+/* ============================================================
+   Export CSV
+   ============================================================ */
+export function exportCsv(rowsArg) {
+  const rows = rowsArg || state.filtered;
+  if (!rows.length) return toast("No hi ha res per exportar.", true);
+  const cols = ["ID", "Data", "Jugador/a", "Edat", "Tutor/a", "Email", "Telèfon", "Setmanes", "Grup", "Preu", "Pagat", "Restant", "Descompte", "Estat", "Observacions"];
+  const lines = [cols.join(";")];
+  rows.forEach((r) => {
+    const vals = [r.id, fmtDate(r.ts), r.nom, r.edat, r.tutor, r.email, r.telefon, r.setmanes, csvGroups(r), r.preu, r.importPagat || 0, r.preuRestant != null ? r.preuRestant : r.preu, r.descompte, r.estat, r.observacions || ""];
+    lines.push(vals.map(csvCell).join(";"));
+  });
+  downloadBlob("﻿" + lines.join("\r\n"), `inscripcions_${state.form || "campus"}_${new Date().toISOString().slice(0, 10)}.csv`, "text/csv;charset=utf-8");
+  toast(`${rows.length} files exportades.`);
+}
+
+// Exporta la llista de correus únics dels resultats filtrats (per a comunicacions).
+export function exportEmails() {
+  const emails = [...new Set(state.filtered.map((r) => r.email).filter(Boolean))];
+  if (!emails.length) return toast("Cap correu als resultats.", true);
+  downloadBlob(emails.join("\n"), `emails_${state.form || "campus"}_${new Date().toISOString().slice(0, 10)}.txt`, "text/plain;charset=utf-8");
+  toast(`${emails.length} correus exportats.`);
+}
+
+export function downloadBlob(content, filename, mime) {
+  const blob = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function csvCell(v) {
+  let s = typeof v === "number" ? String(v).replace(".", ",") : String(v == null ? "" : v);
+  if (typeof v !== "number" && /^[=+\-@\t]/.test(s) && !/^\+?[\d ]+$/.test(s) && s !== "-") s = "'" + s;   // que l'Excel no ho executi com a fórmula
+  return /[";\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+// Grup per a l'exportació: una etiqueta si és igual a totes les setmanes, o "S1:Blau S2:Verd…".
+function csvGroups(r) {
+  const cols = (r.weekIds || []).map((w) => groupColorOf(r, w));
+  if (!cols.length) return "";
+  const uniq = [...new Set(cols)];
+  if (uniq.length === 1) return GROUP_LABEL[uniq[0]] || uniq[0];
+  return r.weekIds.map((w) => `${w}:${GROUP_LABEL[groupColorOf(r, w)] || groupColorOf(r, w)}`).join(" ");
+}
+
+/* ============================================================
+   Llistes de vestidor imprimibles (punt 3)
+   ============================================================ */
+function printRosters() {
+  const weeks = (state.overview && state.overview.weeks) || [];
+  if (!weeks.length) return toast("Sense setmanes per imprimir.", true);
+  const groups = state.groups || DEFAULT_GROUPS;
+  const camp = (document.querySelector("[data-camp-name]") || {}).textContent || "Campus";
+  const formName = (state.forms.find((f) => f.id === state.form) || {}).nombre || state.form || "";
+
+  const noSwimOf = (r) => r.sapNedar && !/^(s|y|1|tru|ok)/i.test(String(r.sapNedar).trim());
+  const logo = (() => { try { return new URL("/logo.webp", location.href).href; } catch (_) { return ""; } })();
+
+  // Targeta-equip d'un grup (vestidor) per a una setmana.
+  const ROWS_WEB = 6;    // màx. nens per columna a la web (la resta flueix a una columna del costat)
+  const ROWS_PDF = 12;   // màx. nens per columna al PDF
+  const teamFor = (g, list) => {
+    const hex = GROUP_HEX[g.color] || "#64748B";
+    const ll = list.slice().sort((a, b) => (a.nom || "").localeCompare(b.nom || ""));
+    const items = ll.map((r) => {
+      // 🐠 a l'esquerra (si no sap nedar) i l'edat sempre a la dreta.
+      const ns = noSwimOf(r) ? '<span class="ns" title="No sap nedar">🐠</span>' : "";
+      const age = r.edat !== "" && r.edat != null ? `<span class="age">${esc(String(r.edat))}a</span>` : "";
+      return `<li>${ns}<span class="nm">${esc(r.nom || "—")}</span>${age}</li>`;
+    }).join("");
+    // Nombre de columnes internes: prou perquè cada columna tingui com a màxim N noms (la llista
+    // es reparteix en columnes al costat en lloc de fer scroll). --cw per a la web, --cp per al PDF.
+    const cw = Math.max(1, Math.ceil(ll.length / ROWS_WEB));
+    const cp = Math.max(1, Math.ceil(ll.length / ROWS_PDF));
+    return `<div class="team${ll.length ? "" : " team--empty"}" style="--gc:${hex};--cw:${cw};--cp:${cp}">
+      <div class="team__head">
+        <span class="team__badge">${ll.length}</span>
+        <span class="team__name">${esc(g.label)}</span>
+      </div>
+      ${ll.length ? `<ol class="team__list">${items}</ol>` : '<p class="team__empty">Cap nen/a</p>'}
+    </div>`;
+  };
+
+  const sectionFor = (w) => {
+    const kids = state.list.filter((r) => (r.weekIds || []).includes(w.id));
+    const byColor = {}; groups.forEach((g) => (byColor[g.color] = []));
+    kids.forEach((r) => { const c = groupColorOf(r, w.id); (byColor[c] = byColor[c] || []).push(r); });
+    const noSwimWeek = kids.filter(noSwimOf).length;
+    const teams = groups.map((g) => teamFor(g, byColor[g.color] || [])).join("");
+    const nsPill = noSwimWeek ? `<span class="kpi kpi--ns">🐠 ${noSwimWeek} ${noSwimWeek === 1 ? "no neda" : "no neden"}</span>` : "";
+    return `<section class="wk" data-week="${esc(w.id)}">
+      <div class="wk__banner">
+        <div class="wk__bannerL">
+          <h2 class="wk__name">${esc(w.etiqueta || w.id)}</h2>
+          ${w.fechas ? `<span class="wk__dates">${esc(w.fechas)}</span>` : ""}
+        </div>
+        <div class="wk__kpis">
+          <span class="kpi"><b>${kids.length}</b> ${kids.length === 1 ? "nen/a" : "nens/es"}</span>
+          ${nsPill}
+        </div>
+      </div>
+      <div class="teams">${teams}</div>
+    </section>`;
+  };
+
+  const body = weeks.map(sectionFor).join("");
+  const totalKids = state.list.length;
+  const chips = `<button class="chip on" data-week="all">Totes</button>` +
+    weeks.map((w) => `<button class="chip" data-week="${esc(w.id)}">${esc(w.etiqueta || w.id)}</button>`).join("");
+
+  const css = `
+    @font-face{font-family:"Anton";src:url(${location.origin}/fonts/anton.woff2)}@font-face{font-family:"Hanken Grotesk";src:url(${location.origin}/fonts/hanken.woff2);font-weight:100 900}
+    :root{--navy:#0E2A63;--blue:#1F5AE0;--ink:#16233D;--ink-soft:#5A6B86;--line:#E2E8F4;--paper:#0E1C3D;--danger:#E11D48;}
+    *{box-sizing:border-box;}
+    [hidden]{display:none!important;}
+    body{font-family:"Hanken Grotesk",system-ui,Arial,sans-serif;color:var(--ink);margin:0;padding:0 0 70px;-webkit-font-smoothing:antialiased;
+      background:radial-gradient(1200px 700px at 10% -10%,rgba(31,90,224,.20),transparent 55%),
+      radial-gradient(1000px 600px at 110% 0%,rgba(99,102,241,.18),transparent 55%),var(--paper);}
+    /* Capçalera */
+    .hero{position:sticky;top:0;z-index:9;background:rgba(14,28,61,.78);backdrop-filter:saturate(160%) blur(12px);border-bottom:1px solid rgba(255,255,255,.10);}
+    .hero__in{max-width:1400px;margin:0 auto;display:flex;align-items:center;gap:14px;padding:14px 18px;}
+    .emblem{width:46px;height:46px;border-radius:13px;overflow:hidden;flex:0 0 auto;box-shadow:0 8px 22px rgba(0,0,0,.4);}
+    .emblem img{width:100%;height:100%;object-fit:cover;display:block;}
+    .hero h1{font-family:"Anton",sans-serif;text-transform:uppercase;letter-spacing:.03em;font-size:1.25rem;color:#fff;margin:0;line-height:1;}
+    .hero .sub{font-size:.76rem;color:rgba(255,255,255,.65);font-weight:600;margin-top:3px;}
+    .printbtn{margin-left:auto;border:0;cursor:pointer;font-family:inherit;font-weight:800;font-size:.9rem;color:var(--navy);background:#fff;border-radius:999px;padding:11px 20px;box-shadow:0 8px 22px rgba(0,0,0,.3);display:inline-flex;align-items:center;gap:7px;white-space:nowrap;}
+    .printbtn:active{transform:translateY(1px);}
+    /* Selector de setmanes */
+    .picker{max-width:1400px;margin:0 auto;padding:16px 18px 4px;}
+    .picker__hint{color:rgba(255,255,255,.6);font-size:.76rem;font-weight:600;margin:0 0 9px;}
+    .chips{display:flex;flex-wrap:wrap;gap:8px;}
+    .chip{border:1.5px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-family:inherit;font-weight:700;font-size:.85rem;border-radius:999px;padding:8px 16px;cursor:pointer;transition:all .15s ease;}
+    .chip:hover{border-color:#fff;background:rgba(255,255,255,.14);}
+    .chip.on{background:#fff;color:var(--navy);border-color:#fff;box-shadow:0 6px 16px rgba(0,0,0,.25);}
+    /* Fila de setmanes + botó de "no nedadors" a la dreta */
+    .chips-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}
+    .chips-row .chips{flex:1 1 auto;}
+    /* Botó per mostrar/amagar les marques de "no sap nedar" */
+    .optbtn{margin-left:auto;border:1.5px solid rgba(255,255,255,.22);background:rgba(255,255,255,.06);color:#fff;font-family:inherit;font-weight:700;font-size:.82rem;border-radius:999px;padding:8px 15px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:all .15s ease;white-space:nowrap;}
+    .optbtn:hover{border-color:#fff;}
+    .optbtn.is-on{background:rgba(22,163,74,.22);border-color:#34D399;color:#fff;}
+    .optbtn:not(.is-on){opacity:.6;}
+    /* Quan està amagat, no es mostren ni les icones per nen ni el resum del bàner */
+    body.hide-noswim .ns, body.hide-noswim .kpi--ns{display:none!important;}
+    /* Quan està amagat, no es mostra l'edat dels nens i nenes */
+    body.hide-age .age{display:none!important;}
+    /* Setmana */
+    .wrap{max-width:1400px;margin:0 auto;padding:10px 18px;}
+    .wk{margin:14px 0 26px;}
+    .wk__banner{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;
+      background:linear-gradient(120deg,var(--blue),#6366F1);border-radius:20px 20px 6px 6px;padding:18px 22px;color:#fff;box-shadow:0 14px 34px rgba(31,90,224,.35);}
+    .wk__name{font-family:"Anton",sans-serif;text-transform:uppercase;letter-spacing:.01em;font-size:1.9rem;line-height:.95;margin:2px 0 0;}
+    .wk__dates{font-size:.9rem;font-weight:600;opacity:.9;}
+    .wk__kpis{display:flex;gap:8px;flex-wrap:wrap;}
+    .kpi{background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:6px 13px;font-size:.82rem;font-weight:700;white-space:nowrap;}
+    .kpi b{font-size:.95rem;}
+    .kpi--ns{background:rgba(0,0,0,.22);}
+    /* Targetes-equip · graella 2×2 fixa (un grup per quadrant) */
+    /* Stretch: les dues taules d'una mateixa fila igualen l'alçada (la més plena marca la mida);
+       l'espai sobrant de la més curta es completa amb el color de fons del grup. */
+    .teams{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-top:14px;align-items:stretch;}
+    .team{background:color-mix(in srgb,var(--gc) 6%,#fff);border-radius:16px;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.22);display:flex;flex-direction:column;}
+    .team__head{display:flex;align-items:center;gap:12px;padding:13px 16px;color:#fff;
+      background:linear-gradient(135deg,var(--gc),color-mix(in srgb,var(--gc) 62%,#0b1430));}
+    .team__badge{flex:0 0 auto;min-width:34px;height:34px;border-radius:50%;background:#fff;color:var(--gc);
+      font-family:"Anton",sans-serif;font-size:1.1rem;display:flex;align-items:center;justify-content:center;padding:0 8px;box-shadow:0 3px 8px rgba(0,0,0,.25);}
+    .team__name{font-family:"Anton",sans-serif;text-transform:uppercase;letter-spacing:.02em;font-size:1.2rem;}
+    /* A la web, omple fins a 6 noms per columna i després passa a la columna del costat
+       (column-fill:auto + alçada de 6 files; la fila té alçada fixa perquè el tall sigui exacte). */
+    .team__list{list-style:none;margin:0;padding:6px 8px 10px;counter-reset:n;column-count:var(--cw,1);column-gap:10px;column-fill:auto;max-height:248px;}
+    .team__list li{display:flex;align-items:center;gap:10px;padding:0 8px;height:38px;box-sizing:border-box;font-size:.95rem;border-radius:9px;break-inside:avoid;-webkit-column-break-inside:avoid;}
+    .team__list li:nth-child(odd){background:color-mix(in srgb,var(--gc) 13%,#fff);}
+    .team__list li::before{counter-increment:n;content:counter(n);flex:0 0 auto;width:22px;height:22px;border-radius:7px;
+      background:color-mix(in srgb,var(--gc) 16%,#fff);color:color-mix(in srgb,var(--gc) 78%,#10203f);font-size:.72rem;font-weight:800;display:flex;align-items:center;justify-content:center;}
+    .nm{font-weight:700;color:var(--ink);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+    .meta{display:flex;align-items:center;gap:7px;flex:0 0 auto;}
+    .age{color:#fff;background:color-mix(in srgb,var(--gc) 70%,#10203f);border-radius:6px;padding:1px 7px;font-size:.72rem;font-weight:800;white-space:nowrap;min-width:24px;text-align:center;}
+    .ns{flex:0 0 auto;font-size:.95rem;line-height:1;}
+    .team--empty{opacity:.55;}
+    .team__empty{color:var(--ink-soft);font-size:.85rem;text-align:center;padding:16px 0;margin:0;}
+    /* Peu */
+    .foot{max-width:1400px;margin:18px auto 0;padding:0 18px;color:rgba(255,255,255,.45);font-size:.74rem;text-align:center;}
+    @media(max-width:600px){
+      .hero h1{font-size:1.05rem;} .hero .sub{display:none;}
+      .printbtn{padding:9px 14px;font-size:.82rem;}
+      .teams{grid-template-columns:1fr;}
+      .wk__name{font-size:1.5rem;}
+    }
+    @media print{
+      /* Vertical: una setmana sencera per pàgina. Una sola setmana s'escala en línia (fitPrint)
+         perquè càpiga SENCERA en una pàgina i no es parteixi mai. */
+      @page{size:A4 portrait;margin:8mm;}
+      *{-webkit-print-color-adjust:exact;print-color-adjust:exact;}
+      body{background:#fff!important;padding:0;}
+      .hero,.picker,.foot{display:none!important;}
+      .wrap{padding:0;}
+      /* Mode "Totes": maquetació normal, cada setmana comença en un full nou. */
+      body[data-show="all"] .wrap{max-width:none;}
+      body[data-show="all"] .wk{margin:0 0 10px;}
+      body[data-show="all"] .wk + .wk{break-before:page;page-break-before:always;}
+      .wk__banner{box-shadow:none;break-after:avoid;border-radius:10px;padding:12px 16px;}
+      .wk__name{font-size:1.4rem;}
+      /* Graella 2×2 fixa: un grup per quadrant. Els grups grans reparteixen els noms en
+         columnes internes dins del seu quadrant. */
+      .teams{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px;align-items:stretch;}
+      .team{overflow:hidden;box-shadow:none;border:1px solid #ccc;
+            break-inside:avoid;page-break-inside:avoid;-webkit-column-break-inside:avoid;}
+      /* PDF: omple fins a 12 noms per columna i després passa a la del costat
+         (column-fill:auto + alçada de 12 files de 26px). */
+      .team__list{column-count:var(--cp,1);column-gap:10px;padding:4px 7px 7px;column-fill:auto;max-height:328px;}
+      .team__head{padding:9px 13px;}
+      .team__name{font-size:1.05rem;}
+      .team__badge{min-width:28px;height:28px;font-size:.95rem;}
+      .team__list li{padding:0 7px;height:26px;font-size:.84rem;}
+      .team__list li::before{width:18px;height:18px;}
+    }`;
+
+  const doc = `<!DOCTYPE html><html lang="ca"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Llistes de vestidor · ${esc(camp)}</title>
+    <style>${css}</style></head>
+    <body data-show="all">
+      <div class="hero"><div class="hero__in">
+        ${logo ? `<span class="emblem"><img src="${logo}" alt=""></span>` : ""}
+        <div><h1>Grups i vestidors</h1><div class="sub">${esc(camp)} · ${esc(formName)} · ${new Date().toLocaleDateString("ca-ES")}</div></div>
+        <button class="printbtn" id="imprimeix">Imprimir</button>
+      </div></div>
+      <div class="picker">
+        <p class="picker__hint">Tria una setmana per compartir-la (captura de pantalla) o imprimir-la · «Totes» per veure-les juntes</p>
+        <div class="chips-row">
+          <div class="chips">${chips}</div>
+          <button class="optbtn is-on" id="toggle-ns" type="button">🐠 Mostrar no nedadors</button>
+          <button class="optbtn is-on" id="toggle-age" type="button">Mostrar edat</button>
+        </div>
+      </div>
+      <div class="wrap">${body}</div>
+      <p class="foot">${esc(camp)} · ${totalKids} inscrits en total</p>
+      <script src="${location.origin}/llistes.js"><\/script>
+    </body></html>`;
+
+  // Mostra la vista DINS de la mateixa pàgina (overlay amb un iframe aïllat), no en una pestanya
+  // nova. Funciona igual a la web i a la PWA. L'iframe aïlla els estils (no xoquen amb el panell)
+  // i la impressió segueix imprimint només el contingut de l'iframe (botó "Imprimir" de dins).
+  let ov = document.getElementById("rosters-overlay");
+  if (!ov) { ov = document.createElement("div"); ov.id = "rosters-overlay"; document.body.appendChild(ov); }
+  ov.innerHTML = `
+    <div class="rovl__bar">
+      <button class="rovl__home" id="rovl-home" type="button" aria-label="Tornar al panell">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>
+        Inici
+      </button>
+      <span class="rovl__title">Grups i vestidors</span>
+    </div>
+    <iframe class="rovl__frame" id="rovl-frame" title="Llistes de vestidor"></iframe>`;
+  ov.hidden = false;
+  document.body.classList.add("rovl-open");
+  document.getElementById("rovl-frame").srcdoc = doc;
+
+  const closeRosters = () => {
+    ov.hidden = true; ov.innerHTML = "";
+    document.body.classList.remove("rovl-open");
+    document.removeEventListener("keydown", onRostersKey);
+  };
+  function onRostersKey(e) { if (e.key === "Escape") closeRosters(); }
+  document.getElementById("rovl-home").addEventListener("click", closeRosters);
+  document.addEventListener("keydown", onRostersKey);
+}
+
+/* ============================================================
+   Indicadors clau + comparativa entre formularis (punt 4)
+   ============================================================ */
+function renderInsights() {
+  const box = $("chart-insights");
+  if (!box) return;
+  const list = state.list || [];
+  const weeks = (state.overview && state.overview.weeks) || [];
+  // Ompliment global: places ocupades (segons inscrits per setmana) sobre places totals.
+  let cap = 0, occ = 0;
+  weeks.forEach((w) => {
+    const inscrits = list.filter((r) => (r.weekIds || []).includes(w.id)).length;
+    occ += inscrits;
+    if (w.plazas != null) cap += w.plazas;
+  });
+  const fill = cap > 0 ? Math.round((occ / cap) * 100) : null;
+  const totalWeeks = list.reduce((s, r) => s + (r.weekIds || []).length, 0);
+  const avgWeeks = list.length ? (totalWeeks / list.length) : 0;
+  const ages = list.map((r) => Number(r.edat)).filter((a) => !isNaN(a));
+  const avgAge = ages.length ? (ages.reduce((s, a) => s + a, 0) / ages.length) : 0;
+
+  const items = [
+    { val: fill != null ? fill + "%" : "—", lbl: "Ompliment global" + (cap ? ` (${occ}/${cap})` : "") },
+    { val: avgWeeks ? avgWeeks.toFixed(1) : "—", lbl: "Setmanes per nen/a (mitjana)" },
+    { val: avgAge ? avgAge.toFixed(1) : "—", lbl: "Edat mitjana" },
+    { val: occ, lbl: "Places ocupades (total)" }
+  ];
+  box.innerHTML = items.map((i) =>
+    `<div class="stat-chip"><span class="stat-chip__val">${esc(String(i.val))}</span><span class="stat-chip__lbl">${esc(i.lbl)}</span></div>`
+  ).join("");
+}
+
+// Compara jugadors i ingressos entre tots els formularis (càrrega sota demanda).
+async function loadComparison() {
+  const box = $("compare-box");
+  if (!box) return;
+  if (!box.hidden && box.dataset.loaded === "1") { box.hidden = true; return; }
+  box.hidden = false;
+  box.innerHTML = `<p class="compare__loading">Carregant comparativa…</p>`;
+  try {
+    const results = await Promise.all(state.forms.map(async (f) => {
+      try {
+        const out = await api("admin_data", { form: f.id });
+        const k = (out.overview && out.overview.kpis) || {};
+        return { id: f.id, nombre: f.nombre || f.id, jugadors: k.jugadors || 0, ingressos: k.ingressos_total || 0 };
+      } catch (_) { return { id: f.id, nombre: f.nombre || f.id, jugadors: 0, ingressos: 0 }; }
+    }));
+    const maxJ = Math.max(1, ...results.map((r) => r.jugadors));
+    const rows = results.map((r) => `
+      <div class="compare__row">
+        <span class="compare__name">${esc(r.nombre)}</span>
+        <span class="compare__track"><span class="compare__bar" data-w="${Math.round((r.jugadors / maxJ) * 100)}"></span></span>
+        <span class="compare__val">${r.jugadors} <span class="compare__sub">· ${eur(r.ingressos)}</span></span>
+      </div>`).join("");
+    box.innerHTML = rows;
+    box.dataset.loaded = "1";
+    requestAnimationFrame(() => box.querySelectorAll(".compare__bar").forEach((b) => (b.style.width = b.dataset.w + "%")));
+  } catch (err) {
+    box.innerHTML = `<p class="compare__loading">No s'ha pogut carregar: ${esc(err.message)}</p>`;
+  }
+}
+
+/* ============================================================
+   Toast
+   ============================================================ */
+let toastTimer = null;
+export function toast(msg, isError) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.toggle("is-error", !!isError);
+  t.hidden = false;
+  requestAnimationFrame(() => t.classList.add("is-show"));
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.classList.remove("is-show"); setTimeout(() => (t.hidden = true), 280); }, 3200);
+}
+
+
+// Al final: tot el mòdul ja està definit.
+init();

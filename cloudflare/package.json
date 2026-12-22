@@ -1,0 +1,17 @@
+{
+  "name": "campus-hoquei",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "db:local": "wrangler d1 migrations apply DB --local",
+    "db:remot": "wrangler d1 migrations apply DB --remote",
+    "test": "node --test --test-reporter=spec test/*.test.mjs",
+    "exemple": "node scripts/exemple.mjs",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "fflate": "^0.8.2",
+    "wrangler": "^4.177.0"
+  }
+}

@@ -1,0 +1,7 @@
+@font-face{font-family:Hanken;src:url(/fonts/hanken.woff2);font-weight:100 900}
+body{font:15px/1.5 Hanken,sans-serif;color:#16233D;max-width:720px;margin:32px auto;padding:0 20px}
+header{border-bottom:3px solid #0E2A63;padding-bottom:14px}header p{margin:0;color:#5B6B88}h1{margin:2px 0;font-size:30px;color:#0E2A63}
+h2{font-size:17px;margin:26px 0 6px;color:#0E2A63}table{width:100%;border-collapse:collapse}th,td{text-align:left;vertical-align:top;padding:6px 0;border-bottom:1px solid #E3E9F3}
+th{width:42%;font-weight:500;color:#5B6B88;padding-right:16px}td{font-weight:600;white-space:pre-line}img{max-width:320px;max-height:140px}
+button{float:right;font:700 15px Hanken,sans-serif;background:#1F5AE0;color:#fff;border:0;border-radius:8px;padding:11px 16px;cursor:pointer}
+@media print{button{display:none}body{margin:0;max-width:none}tr{break-inside:avoid}}
